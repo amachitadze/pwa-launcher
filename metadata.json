@@ -1,0 +1,6 @@
+{
+  "name": "PWA Launcher",
+  "description": "ლოკალური PWA აპლიკაციების გამშვები ერთი ადგილიდან",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
