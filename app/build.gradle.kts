@@ -1,5 +1,3 @@
-import java.net.URI
-
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -16,25 +14,20 @@ android {
     applicationId = "com.aistudio.pwalauncher.uzwqxp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    // CI passes VERSION_CODE (the workflow run number) so every build installs over the previous one.
+    val ciVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull() ?: 1
+    versionCode = ciVersionCode
+    versionName = "1.0.$ciVersionCode"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
+      storeFile = System.getenv("KEYSTORE_PATH")?.let { file(it) }
       storePassword = System.getenv("STORE_PASSWORD")
       keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
-    }
-    create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
+      keyPassword = System.getenv("STORE_PASSWORD")
     }
   }
 
@@ -44,9 +37,6 @@ android {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
-    }
-    debug {
-      signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
   compileOptions {
@@ -120,36 +110,5 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   "ksp"(libs.moshi.kotlin.codegen)
-}
-
-tasks.register("downloadAppIcon") {
-    notCompatibleWithConfigurationCache("Uses script references")
-    doLast {
-        val destination = file("src/main/res/drawable/custom_app_icon.png")
-        try {
-            val uri = URI.create("https://i.postimg.cc/W3x7Cdcc/App-icon-Portfolio.png")
-            val url = uri.toURL()
-            val connection = url.openConnection()
-            connection.connect()
-            destination.parentFile.mkdirs()
-            connection.getInputStream().use { inputStream ->
-                destination.outputStream().use { outputStream ->
-                    val buffer = ByteArray(4096)
-                    var bytesRead = inputStream.read(buffer)
-                    while (bytesRead != -1) {
-                        outputStream.write(buffer, 0, bytesRead)
-                        bytesRead = inputStream.read(buffer)
-                    }
-                }
-            }
-            logger.lifecycle("Downloaded app icon successfully!")
-        } catch (e: Exception) {
-            logger.lifecycle("Failed to download icon: ${e.message}")
-        }
-    }
-}
-
-tasks.matching { it.name == "preBuild" }.all {
-    dependsOn("downloadAppIcon")
 }
 
