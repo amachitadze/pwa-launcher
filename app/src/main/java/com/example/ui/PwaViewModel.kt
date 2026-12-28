@@ -72,7 +72,8 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
         _layouts.value = prefs.layouts()
     }
 
-    fun setDarkTheme(dark: Boolean) {
+    /** null goes back to following the phone. */
+    fun setDarkTheme(dark: Boolean?) {
         prefs.darkTheme = dark
         _darkTheme.value = dark
     }

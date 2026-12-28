@@ -156,10 +156,6 @@ fun PwaHubMainScreen(
     // --- Firebase state ---
     val isFirebaseLoggedIn by viewModel.isFirebaseLoggedIn.collectAsStateWithLifecycle()
     val firebaseEmail by viewModel.firebaseEmail.collectAsStateWithLifecycle()
-    val authLoading by viewModel.authLoading.collectAsStateWithLifecycle()
-    val authError by viewModel.authError.collectAsStateWithLifecycle()
-    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
-    val syncSuccessMessage by viewModel.syncSuccessMessage.collectAsStateWithLifecycle()
     val cloudConflict by viewModel.cloudConflict.collectAsStateWithLifecycle()
     var showRestoreConfirm by remember { mutableStateOf(false) }
 
@@ -185,7 +181,7 @@ fun PwaHubMainScreen(
 
     // Search Toggle State
     var isSearchActive by remember { mutableStateOf(false) }
-    var isControlCenterOpen by remember { mutableStateOf(false) }
+    var isSettingsOpen by remember { mutableStateOf(false) }
     var selectedAppForMenu by remember { mutableStateOf<PwaApp?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     val searchFocusRequester = remember { FocusRequester() }
@@ -193,17 +189,12 @@ fun PwaHubMainScreen(
     // Sheets & Modes
     var showAddDialog by remember { mutableStateOf(false) }
     var showCategoryManageDialog by remember { mutableStateOf(false) }
-    var isSignUpTab by remember { mutableStateOf(false) }
     var isReorderMode by remember { mutableStateOf(false) }
 
     // Fast Add App inputs
     var urlInput by remember { mutableStateOf("") }
     var customTitleInput by remember { mutableStateOf("") }
     var addCategoryInput by remember { mutableStateOf("ზოგადი") }
-
-    // Auth Inputs
-    var authEmailInput by remember { mutableStateOf("") }
-    var authPasswordInput by remember { mutableStateOf("") }
 
     // Edit App Sheet
     var editingApp by remember { mutableStateOf<PwaApp?>(null) }
@@ -233,7 +224,7 @@ fun PwaHubMainScreen(
     LaunchedEffect(pendingSharedLink?.id) {
         if (pendingSharedLink != null) {
             activeAppUrl = null
-            isControlCenterOpen = false
+            isSettingsOpen = false
             isReorderMode = false
             isSearchActive = false
             selectedAppForMenu = null
@@ -265,14 +256,6 @@ fun PwaHubMainScreen(
     if (isReorderMode) {
         BackHandler { isReorderMode = false }
     }
-    if (isControlCenterOpen) {
-        BackHandler {
-            isControlCenterOpen = false
-            viewModel.clearAuthError()
-            viewModel.clearSyncSuccessMessage()
-        }
-    }
-
     val colors = LauncherColors.of(isDarkTheme)
     val canvasBg = colors.canvas
     val cardSurfaceBg = colors.card
@@ -315,7 +298,7 @@ fun PwaHubMainScreen(
                     onToggleSearch = { isSearchActive = !isSearchActive },
                     onOpenSettings = {
                         isSearchActive = false
-                        isControlCenterOpen = true
+                        isSettingsOpen = true
                     },
                     colors = colors
                 )
@@ -531,86 +514,21 @@ fun PwaHubMainScreen(
         }
         }
 
-        // Full-Screen Top-Down Control Center Overlay (with vertical list & embedded Auth/Sync)
-        AnimatedVisibility(
-            visible = isControlCenterOpen,
-            enter = slideInVertically(
-                initialOffsetY = { -it },
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-            ) + fadeIn(),
-            exit = slideOutVertically(
-                targetOffsetY = { -it },
-                animationSpec = spring(stiffness = Spring.StiffnessMedium)
-            ) + fadeOut(),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            LauncherControlCenter(
-                isDarkTheme = isDarkTheme,
-                isFirebaseLoggedIn = isFirebaseLoggedIn,
-                firebaseEmail = firebaseEmail,
-                authLoading = authLoading,
-                authError = authError,
-                isSyncing = isSyncing,
-                syncSuccessMessage = syncSuccessMessage,
-                isSignUpTab = isSignUpTab,
-                onTabChange = {
-                    isSignUpTab = it
-                    viewModel.clearAuthError()
-                    viewModel.clearSyncSuccessMessage()
-                },
-                authEmailInput = authEmailInput,
-                onEmailChange = { authEmailInput = it },
-                authPasswordInput = authPasswordInput,
-                onPasswordChange = { authPasswordInput = it },
-                onSignIn = {
-                    viewModel.firebaseSignIn(authEmailInput, authPasswordInput) {}
-                },
-                onSignUp = {
-                    viewModel.firebaseSignUp(authEmailInput, authPasswordInput) {}
-                },
-                onLogout = { viewModel.firebaseLogout() },
-                onUpload = { viewModel.syncToCloud() },
-                onDownload = { showRestoreConfirm = true },
-                onChangeEmail = { newEmail, currentPass, onSuccess ->
-                    viewModel.changeEmail(newEmail, currentPass, onSuccess)
-                },
-                onChangePassword = { currentPass, newPass, onSuccess ->
-                    viewModel.changePassword(currentPass, newPass, onSuccess)
-                },
-                onSendPasswordReset = { email, onSuccess ->
-                    viewModel.sendPasswordReset(email, onSuccess)
-                },
-                onClearMessages = {
-                    viewModel.clearAuthError()
-                    viewModel.clearSyncSuccessMessage()
-                },
-                isReorderMode = isReorderMode,
+        if (isSettingsOpen) {
+            SettingsScreen(
+                viewModel = viewModel,
                 categoriesCount = categories.size,
-                totalAppsCount = apps.size,
-                onToggleTheme = { viewModel.setDarkTheme(!isDarkTheme) },
+                onReorder = {
+                    isSettingsOpen = false
+                    isReorderMode = true
+                },
                 onManageCategories = {
-                    isControlCenterOpen = false
+                    isSettingsOpen = false
                     showCategoryManageDialog = true
                 },
-                onAddApp = {
-                    isControlCenterOpen = false
-                    openAddSheet()
-                },
-                onToggleReorder = {
-                    isReorderMode = !isReorderMode
-                    isControlCenterOpen = false
-                },
-                onClose = {
-                    isControlCenterOpen = false
-                    viewModel.clearAuthError()
-                    viewModel.clearSyncSuccessMessage()
-                },
-                canvasBg = canvasBg,
-                cardSurfaceBg = cardSurfaceBg,
-                textPrimary = textPrimary,
-                textSecondary = textSecondary,
-                borderColor = borderColor,
-                accentColor = accentColor
+                onRestore = { showRestoreConfirm = true },
+                onClose = { isSettingsOpen = false },
+                colors = colors
             )
         }
     }
