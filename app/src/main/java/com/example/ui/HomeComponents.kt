@@ -1,0 +1,514 @@
+package com.example.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.AppCategory
+import com.example.data.AppsLayout
+import com.example.data.PwaApp
+
+/** Colours of the main screen and its sheets. */
+data class LauncherColors(
+    val canvas: Color,
+    val card: Color,
+    val text: Color,
+    val muted: Color,
+    val line: Color,
+    val accent: Color,
+    val onAccent: Color
+) {
+    companion object {
+        fun of(dark: Boolean) = if (dark) {
+            LauncherColors(
+                Color(0xFF0E1118), Color(0xFF1A1F2B), Color(0xFFF1F3F8), Color(0xFFA3ABBC),
+                Color(0xFF2C3445), Color(0xFF8EA8FF), Color(0xFF0E1118)
+            )
+        } else {
+            LauncherColors(
+                Color(0xFFF3F4F7), Color.White, Color(0xFF141824), Color(0xFF5A6273),
+                Color(0xFFDDE0E8), Color(0xFF2B50D8), Color.White
+            )
+        }
+    }
+}
+
+@Composable
+fun HomeHeader(
+    title: String,
+    subtitle: String,
+    isReorderMode: Boolean,
+    isSearchActive: Boolean,
+    onReorderDone: () -> Unit,
+    onPickLayout: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
+    colors: LauncherColors
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = if (isReorderMode) "გადალაგება" else title,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (isReorderMode) "გადაათრიეთ ბარათები" else subtitle,
+                fontSize = 12.sp,
+                color = colors.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (isReorderMode) {
+            Button(
+                onClick = onReorderDone,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent)
+            ) {
+                Text("მზადაა", fontWeight = FontWeight.Bold)
+            }
+        } else {
+            HeaderButton(Icons.Default.SpaceDashboard, "განლაგების შეცვლა", onPickLayout, colors)
+            HeaderButton(
+                if (isSearchActive) Icons.Default.SearchOff else Icons.Default.Search,
+                "ძიება",
+                onToggleSearch,
+                colors
+            )
+            HeaderButton(Icons.Default.Settings, "პარამეტრები", onOpenSettings, colors)
+        }
+    }
+}
+
+@Composable
+private fun HeaderButton(icon: ImageVector, label: String, onClick: () -> Unit, colors: LauncherColors) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = colors.card,
+        modifier = Modifier.size(44.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = label, tint = colors.text, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+/** The bar under the apps: categories on the left, adding on the right. */
+@Composable
+fun HomeBottomBar(
+    categoryLabel: String,
+    onOpenCategories: () -> Unit,
+    onAddApp: () -> Unit,
+    colors: LauncherColors
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            onClick = onOpenCategories,
+            shape = RoundedCornerShape(20.dp),
+            color = colors.card,
+            border = BorderStroke(1.dp, colors.line),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .weight(1f)
+                .height(56.dp)
+                .testTag("categories_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(Icons.Default.GridView, contentDescription = null, tint = colors.text)
+                Text(
+                    text = categoryLabel,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(Icons.Default.KeyboardArrowUp, contentDescription = null, tint = colors.muted)
+            }
+        }
+        Button(
+            onClick = onAddApp,
+            shape = RoundedCornerShape(20.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+            modifier = Modifier
+                .height(56.dp)
+                .testTag("add_app_button")
+        ) {
+            Icon(Icons.Default.Add, contentDescription = null)
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("ახალი აპი", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CategorySheet(
+    apps: List<PwaApp>,
+    categories: List<AppCategory>,
+    selected: String,
+    allKey: String,
+    layoutOf: (String) -> AppsLayout,
+    onSelect: (String) -> Unit,
+    onManage: () -> Unit,
+    onDismiss: () -> Unit,
+    colors: LauncherColors
+) {
+    // "ზოგადი" holds apps without a category of their own and has no row in the database.
+    val names = buildList {
+        add(allKey)
+        addAll(categories.map { it.name })
+        apps.map { it.category }.distinct().filter { it !in this }.forEach { add(it) }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.card
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("კატეგორიები", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text)
+            LazyColumn(
+                modifier = Modifier.weight(1f, fill = false),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(names) { name ->
+                    val count = if (name == allKey) apps.size else apps.count { it.category == name }
+                    val isSelected = name == selected
+                    Surface(
+                        onClick = { onSelect(name) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.canvas,
+                        border = BorderStroke(2.dp, if (isSelected) colors.accent else Color.Transparent),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 56.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (name == allKey) "ყველა აპი" else name,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.text
+                                )
+                                Text("$count აპი · ${layoutOf(name).label}", fontSize = 12.sp, color = colors.muted)
+                            }
+                            if (isSelected) {
+                                Icon(Icons.Default.Check, contentDescription = "არჩეული", tint = colors.accent)
+                            }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = onManage,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, colors.line),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Text("კატეგორიების მართვა", color = colors.text, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LayoutSheet(
+    categoryLabel: String,
+    current: AppsLayout,
+    onPick: (layout: AppsLayout, everywhere: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    colors: LauncherColors
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.card
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("განლაგება · $categoryLabel", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text)
+            AppsLayout.entries.forEach { layout ->
+                val isCurrent = layout == current
+                Surface(
+                    onClick = { onPick(layout, false) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.card,
+                    border = BorderStroke(2.dp, if (isCurrent) colors.accent else colors.line),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("layout_${layout.key}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Icon(layout.icon(), contentDescription = null, tint = colors.text)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(layout.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                            Text(layout.hint, fontSize = 12.sp, color = colors.muted)
+                        }
+                        if (isCurrent) {
+                            Icon(Icons.Default.Check, contentDescription = "არჩეული", tint = colors.accent)
+                        }
+                    }
+                }
+            }
+            TextButton(onClick = { onPick(current, true) }, modifier = Modifier.fillMaxWidth()) {
+                Text("„${current.label}“ ყველა კატეგორიაში", color = colors.accent, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+private fun AppsLayout.icon(): ImageVector = when (this) {
+    AppsLayout.BENTO -> Icons.Default.Dashboard
+    AppsLayout.GRID -> Icons.Default.Apps
+    AppsLayout.LIST -> Icons.Default.ViewList
+    AppsLayout.CARDS -> Icons.Default.ViewAgenda
+}
+
+@Composable
+private fun AppBadge(app: PwaApp, size: Int, colors: LauncherColors) {
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape((size * 0.3f).dp))
+            .background(colors.accent),
+        contentAlignment = Alignment.Center
+    ) {
+        PwaCustomIcon(iconBase64 = app.iconBase64, title = app.title, onColor = colors.onAccent)
+    }
+}
+
+/** Small icons, four in a row. A long press opens the app's menu. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AppsIconGrid(
+    apps: List<PwaApp>,
+    onAppClick: (PwaApp) -> Unit,
+    onOpenAppMenu: (PwaApp) -> Unit,
+    colors: LauncherColors
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(4),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        items(apps, key = { it.id }) { app ->
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .combinedClickable(
+                        role = Role.Button,
+                        onClick = { onAppClick(app) },
+                        onLongClickLabel = "აპის მენიუ",
+                        onLongClick = { onOpenAppMenu(app) }
+                    )
+                    .testTag("app_card_${app.id}"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AppBadge(app, 64, colors)
+                Text(
+                    app.title,
+                    fontSize = 12.sp,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+/** One app per row, with its address. */
+@Composable
+fun AppsList(
+    apps: List<PwaApp>,
+    onAppClick: (PwaApp) -> Unit,
+    onOpenAppMenu: (PwaApp) -> Unit,
+    colors: LauncherColors
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(apps, key = { it.id }) { app ->
+            AppSurface(app, onAppClick, onOpenAppMenu, colors) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    AppBadge(app, 46, colors)
+                    AppNameAndHost(app, colors, Modifier.weight(1f))
+                    AppMenuButton(app, onOpenAppMenu, colors)
+                }
+            }
+        }
+    }
+}
+
+/** A few large cards for the apps used most. */
+@Composable
+fun AppsLargeCards(
+    apps: List<PwaApp>,
+    onAppClick: (PwaApp) -> Unit,
+    onOpenAppMenu: (PwaApp) -> Unit,
+    colors: LauncherColors
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        items(apps, key = { it.id }) { app ->
+            AppSurface(app, onAppClick, onOpenAppMenu, colors) {
+                Column {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(116.dp)
+                            .background(colors.accent.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AppBadge(app, 72, colors)
+                    }
+                    Row(
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppNameAndHost(app, colors, Modifier.weight(1f))
+                        AppMenuButton(app, onOpenAppMenu, colors)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppSurface(
+    app: PwaApp,
+    onAppClick: (PwaApp) -> Unit,
+    onOpenAppMenu: (PwaApp) -> Unit,
+    colors: LauncherColors,
+    content: @Composable () -> Unit
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Surface(
+        shape = shape,
+        color = colors.card,
+        border = BorderStroke(1.dp, if (app.isFavorite) Color(0xFFF59E0B) else colors.line),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = { onAppClick(app) },
+                onLongClickLabel = "აპის მენიუ",
+                onLongClick = { onOpenAppMenu(app) }
+            )
+            .testTag("app_card_${app.id}"),
+        content = content
+    )
+}
+
+@Composable
+private fun AppNameAndHost(app: PwaApp, colors: LauncherColors, modifier: Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            app.title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            formatDisplayHost(app.url),
+            fontSize = 12.sp,
+            color = colors.muted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun AppMenuButton(app: PwaApp, onOpenAppMenu: (PwaApp) -> Unit, colors: LauncherColors) {
+    IconButton(onClick = { onOpenAppMenu(app) }) {
+        Icon(Icons.Default.MoreVert, contentDescription = "${app.title}: მენიუ", tint = colors.muted)
+    }
+}

@@ -11,7 +11,7 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
-    applicationId = "com.aistudio.pwalauncher.uzwqxp"
+    applicationId = "io.github.amachitadze.pwalauncher"
     minSdk = 24
     targetSdk = 36
     // CI passes VERSION_CODE (the workflow run number) so every build installs over the previous one.
