@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppCategory
+import com.example.data.CloudData
+import com.example.data.FirebasePwaApp
 import com.example.data.FirebaseService
 import com.example.data.PwaApp
 import com.example.data.PwaDatabase
@@ -16,6 +18,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class PwaViewModel(application: Application) : AndroidViewModel(application) {
@@ -49,6 +53,12 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
     private val _syncSuccessMessage = MutableStateFlow<String?>(null)
     val syncSuccessMessage = _syncSuccessMessage.asStateFlow()
 
+    /** True after sign-in when the phone and the cloud hold different apps. */
+    private val _cloudConflict = MutableStateFlow(false)
+    val cloudConflict = _cloudConflict.asStateFlow()
+
+    private val syncMutex = Mutex()
+
     init {
         val database = PwaDatabase.getDatabase(application)
         repository = PwaRepository(database.pwaAppDao())
@@ -67,15 +77,13 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
                 initialValue = emptyList()
             )
 
-        // Clear out legacy auto-seeded default categories ("მთავარი", "სამუშაო", "გართობა")
-        // and any duplicates so the user has full freedom without forced default categories
+        // Drop duplicate category names
         viewModelScope.launch(Dispatchers.IO) {
             val existing = repository.getAllCategoriesList()
-            val legacyNames = setOf("მთავარი", "სამუშაო", "გართობა")
             val seenNames = mutableSetOf<String>()
             existing.forEach { cat ->
                 val nameLower = cat.name.trim().lowercase()
-                if (legacyNames.contains(cat.name.trim()) || !seenNames.add(nameLower)) {
+                if (!seenNames.add(nameLower)) {
                     repository.deleteCategory(cat)
                 }
             }
@@ -93,6 +101,7 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
             }
             val nextPos = existing.size
             repository.insertCategory(AppCategory(name = trimmed, position = nextPos))
+            autoCloudSync()
         }
     }
 
@@ -133,6 +142,7 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
                 current.forEachIndexed { index, cat ->
                     repository.updateCategory(cat.copy(position = index))
                 }
+                autoCloudSync()
             }
         }
     }
@@ -273,7 +283,23 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Firebase Authentication Methods ---
-    fun firebaseSignUp(email: String, password: String, onSuccess: () -> Unit = {}) {
+    fun firebaseSignUp(email: String, password: String, onSuccess: () -> Unit = {}) =
+        authenticate(email, password, "რეგისტრაცია ვერ მოხერხდა", onSuccess) { e, p ->
+            firebaseService.signUp(e, p)
+        }
+
+    fun firebaseSignIn(email: String, password: String, onSuccess: () -> Unit = {}) =
+        authenticate(email, password, "ავტორიზაცია ვერ მოხერხდა", onSuccess) { e, p ->
+            firebaseService.signIn(e, p)
+        }
+
+    private fun authenticate(
+        email: String,
+        password: String,
+        fallback: String,
+        onSuccess: () -> Unit,
+        action: (String, String) -> Unit
+    ) {
         val trimmedEmail = email.trim()
         val trimmedPassword = password.trim()
         if (trimmedEmail.isBlank() || trimmedPassword.isBlank()) {
@@ -285,43 +311,13 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
             _authLoading.value = true
             _authError.value = null
             try {
-                withContext(Dispatchers.IO) {
-                    firebaseService.signUp(trimmedEmail, trimmedPassword)
-                }
+                withContext(Dispatchers.IO) { action(trimmedEmail, trimmedPassword) }
                 _isFirebaseLoggedIn.value = firebaseService.isLoggedIn
                 _firebaseEmail.value = firebaseService.userEmail
-                autoCloudSync()
                 onSuccess()
+                reconcileWithCloud()
             } catch (e: Exception) {
-                _authError.value = e.localizedMessage ?: "რეგისტრაცია ვერ მოხერხდა"
-            } finally {
-                _authLoading.value = false
-            }
-        }
-    }
-
-    fun firebaseSignIn(email: String, password: String, onSuccess: () -> Unit = {}) {
-        val trimmedEmail = email.trim()
-        val trimmedPassword = password.trim()
-        if (trimmedEmail.isBlank() || trimmedPassword.isBlank()) {
-            _authError.value = "ელ-ფოსტა და პაროლი არ უნდა იყოს ცარიელი"
-            return
-        }
-
-        viewModelScope.launch {
-            _authLoading.value = true
-            _authError.value = null
-            try {
-                withContext(Dispatchers.IO) {
-                    firebaseService.signIn(trimmedEmail, trimmedPassword)
-                }
-                _isFirebaseLoggedIn.value = firebaseService.isLoggedIn
-                _firebaseEmail.value = firebaseService.userEmail
-                
-                syncFromCloud()
-                onSuccess()
-            } catch (e: Exception) {
-                _authError.value = e.localizedMessage ?: "ავტორიზაცია ვერ მოხერხდა"
+                _authError.value = e.localizedMessage ?: fallback
             } finally {
                 _authLoading.value = false
             }
@@ -334,6 +330,7 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
         _firebaseEmail.value = null
         _authError.value = null
         _syncSuccessMessage.value = null
+        _cloudConflict.value = false
     }
 
     fun changeEmail(newEmail: String, currentPassword: String, onSuccess: () -> Unit = {}) {
@@ -404,7 +401,51 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Firebase Database Synchronization Methods ---
+
+    /** Manual upload: the user decides that this device's data is the right one. */
     fun syncToCloud() {
+        runSync("სინქრონიზაცია ვერ მოხერხდა") {
+            upload()
+            firebaseService.autoSyncEnabled = true
+            _cloudConflict.value = false
+            _syncSuccessMessage.value = "მონაცემები წარმატებით აიტვირთა ღრუბელში!"
+        }
+    }
+
+    /** Manual restore: replaces the local data. The screen asks for confirmation first. */
+    fun syncFromCloud() {
+        runSync("ღრუბლიდან მონაცემების მიღება ვერ მოხერხდა") {
+            val cloud = firebaseService.downloadFromCloud()
+            if (cloud.apps.isEmpty()) {
+                _syncSuccessMessage.value = "ღრუბელი ცარიელია. შეგიძლიათ ატვირთოთ თქვენი აპები."
+            } else {
+                replaceLocal(cloud)
+            }
+        }
+    }
+
+    fun dismissCloudConflict() {
+        _cloudConflict.value = false
+    }
+
+    /** First contact after sign-in: never overwrite either side when both hold apps. */
+    private fun reconcileWithCloud() {
+        runSync("ღრუბელთან შედარება ვერ მოხერხდა") {
+            val cloud = firebaseService.downloadFromCloud()
+            val local = localData()
+            when {
+                cloud.apps.isEmpty() -> {
+                    upload()
+                    firebaseService.autoSyncEnabled = true
+                }
+                local.apps.isEmpty() -> replaceLocal(cloud)
+                local == cloud -> firebaseService.autoSyncEnabled = true
+                else -> _cloudConflict.value = true
+            }
+        }
+    }
+
+    private fun runSync(fallback: String, block: suspend () -> Unit) {
         if (!firebaseService.isLoggedIn) {
             _errorMessage.value = "ავტორიზაცია აუცილებელია სინქრონიზაციისთვის"
             return
@@ -412,74 +453,71 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _isSyncing.value = true
+            _authError.value = null
             _syncSuccessMessage.value = null
             try {
-                val currentApps = allApps.value
-                withContext(Dispatchers.IO) {
-                    firebaseService.syncToCloud(currentApps)
-                }
-                _syncSuccessMessage.value = "მონაცემები წარმატებით აიტვირთა ღრუბელში!"
+                withContext(Dispatchers.IO) { syncMutex.withLock { block() } }
             } catch (e: Exception) {
-                _errorMessage.value = e.localizedMessage ?: "სინქრონიზაცია ვერ მოხერხდა"
+                // The control center shows authError; the main screen shows errorMessage.
+                val message = e.localizedMessage ?: fallback
+                _authError.value = message
+                _errorMessage.value = message
             } finally {
                 _isSyncing.value = false
             }
         }
     }
 
-    fun syncFromCloud() {
-        if (!firebaseService.isLoggedIn) {
-            _errorMessage.value = "ავტორიზაცია აუცილებელია სინქრონიზაციისთვის"
-            return
-        }
+    private suspend fun localData(): CloudData = CloudData(
+        apps = repository.getAllAppsList().map {
+            FirebasePwaApp(
+                title = it.title,
+                url = it.url,
+                iconBase64 = it.iconBase64,
+                addedAt = it.addedAt,
+                position = it.position,
+                isFavorite = it.isFavorite,
+                cardSize = it.cardSize,
+                category = it.category
+            )
+        },
+        categories = repository.getAllCategoriesList().map { it.name }
+    )
 
-        viewModelScope.launch {
-            _isSyncing.value = true
-            _syncSuccessMessage.value = null
-            try {
-                val cloudApps = withContext(Dispatchers.IO) {
-                    firebaseService.fetchFromCloud()
-                }
-                if (cloudApps.isNotEmpty()) {
-                    val currentApps = allApps.value
-                    currentApps.forEach { repository.delete(it) }
-                    cloudApps.forEach { cloudApp ->
-                        repository.insert(
-                            PwaApp(
-                                title = cloudApp.title,
-                                url = cloudApp.url,
-                                iconBase64 = cloudApp.iconBase64,
-                                addedAt = cloudApp.addedAt,
-                                position = cloudApp.position,
-                                isFavorite = cloudApp.isFavorite,
-                                cardSize = cloudApp.cardSize,
-                                category = cloudApp.category
-                            )
-                        )
-                    }
-                    _syncSuccessMessage.value = "მონაცემები ჩამოიტვირთა ღრუბლიდან!"
-                } else {
-                    _syncSuccessMessage.value = "ღრუბელი ცარიელია. შეგიძლიათ ატვირთოთ თქვენი აპები."
-                }
-            } catch (e: Exception) {
-                _errorMessage.value = e.localizedMessage ?: "ღრუბლიდან მონაცემების მიღება ვერ მოხერხდა"
-            } finally {
-                _isSyncing.value = false
-            }
+    private suspend fun upload() {
+        firebaseService.uploadToCloud(localData())
+    }
+
+    private suspend fun replaceLocal(cloud: CloudData) {
+        val apps = cloud.apps.map {
+            PwaApp(
+                title = it.title,
+                url = it.url,
+                iconBase64 = it.iconBase64,
+                addedAt = it.addedAt,
+                position = it.position,
+                isFavorite = it.isFavorite,
+                cardSize = it.cardSize,
+                category = it.category
+            )
         }
+        // Backups made before categories were synced only name them on the apps.
+        val names = (cloud.categories + apps.map { it.category })
+            .filter { it != "ზოგადი" }
+            .distinct()
+        repository.replaceAll(apps, names.mapIndexed { index, name -> AppCategory(name = name, position = index) })
+        firebaseService.autoSyncEnabled = true
+        _syncSuccessMessage.value = "მონაცემები ჩამოიტვირთა ღრუბლიდან!"
     }
 
     private fun autoCloudSync() {
-        if (firebaseService.isLoggedIn) {
-            viewModelScope.launch {
-                try {
-                    val currentApps = allApps.value
-                    withContext(Dispatchers.IO) {
-                        firebaseService.syncToCloud(currentApps)
-                    }
-                } catch (e: Exception) {
-                    // Ignore background sync errors
-                }
+        if (!firebaseService.isLoggedIn || !firebaseService.autoSyncEnabled) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                // One upload at a time, each reading the database after the previous one finished.
+                syncMutex.withLock { upload() }
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "სინქრონიზაცია ვერ მოხერხდა"
             }
         }
     }

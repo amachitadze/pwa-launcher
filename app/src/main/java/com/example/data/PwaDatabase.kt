@@ -32,6 +32,24 @@ interface PwaAppDao {
     @Query("SELECT * FROM pwa_apps ORDER BY isFavorite DESC, position ASC, addedAt DESC")
     fun getAllApps(): Flow<List<PwaApp>>
 
+    @Query("SELECT * FROM pwa_apps ORDER BY isFavorite DESC, position ASC, addedAt DESC")
+    suspend fun getAllAppsList(): List<PwaApp>
+
+    @Query("DELETE FROM pwa_apps")
+    suspend fun deleteAllApps()
+
+    @Query("DELETE FROM app_categories")
+    suspend fun deleteAllCategories()
+
+    /** Swaps the local data in one transaction, so a failure leaves it untouched. */
+    @Transaction
+    suspend fun replaceAll(apps: List<PwaApp>, categories: List<AppCategory>) {
+        deleteAllApps()
+        deleteAllCategories()
+        apps.forEach { insertApp(it) }
+        categories.forEach { insertCategory(it) }
+    }
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertApp(app: PwaApp)
 
@@ -90,6 +108,10 @@ class PwaRepository(private val dao: PwaAppDao) {
     val allCategories: Flow<List<AppCategory>> = dao.getAllCategories()
 
     suspend fun getAllCategoriesList(): List<AppCategory> = dao.getAllCategoriesList()
+
+    suspend fun getAllAppsList(): List<PwaApp> = dao.getAllAppsList()
+
+    suspend fun replaceAll(apps: List<PwaApp>, categories: List<AppCategory>) = dao.replaceAll(apps, categories)
 
     suspend fun getCategoryCount(): Int = dao.getCategoryCount()
 

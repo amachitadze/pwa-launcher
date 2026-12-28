@@ -52,10 +52,11 @@ jobs:
           KEYSTORE_PATH: ${{ runner.temp }}/release.p12
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           FIREBASE_WEB_API_KEY: ${{ secrets.FIREBASE_WEB_API_KEY }}
+          FIREBASE_DB_URL: ${{ secrets.FIREBASE_DB_URL }}
           VERSION_CODE: ${{ github.run_number }}
         run: |
-          if [ -n "$FIREBASE_WEB_API_KEY" ]; then
-            echo "FIREBASE_WEB_API_KEY=$FIREBASE_WEB_API_KEY" > .env
+          if [ -n "$FIREBASE_WEB_API_KEY" ] && [ -n "$FIREBASE_DB_URL" ]; then
+            printf 'FIREBASE_WEB_API_KEY=%s\nFIREBASE_DB_URL=%s\n' "$FIREBASE_WEB_API_KEY" "$FIREBASE_DB_URL" > .env
           fi
           gradle :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk "pwa-launcher-1.0.$VERSION_CODE.apk"

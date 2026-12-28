@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
 @JsonClass(generateAdapter = true)
@@ -33,13 +34,6 @@ data class PasswordResetRequest(
 )
 
 @JsonClass(generateAdapter = true)
-data class UserDbAccount(
-    val email: String,
-    val password: String,
-    val localId: String
-)
-
-@JsonClass(generateAdapter = true)
 data class FirebaseErrorDetails(
     val message: String
 )
@@ -59,4 +53,26 @@ data class FirebasePwaApp(
     val isFavorite: Boolean = false,
     val cardSize: String = "1x1",
     val category: String = "ზოგადი"
+)
+
+@JsonClass(generateAdapter = true)
+data class AccountUpdateResponse(
+    val idToken: String? = null,
+    val refreshToken: String? = null,
+    val expiresIn: String? = null
+)
+
+/** securetoken.googleapis.com answers in snake_case. */
+@JsonClass(generateAdapter = true)
+data class TokenRefreshResponse(
+    @Json(name = "id_token") val idToken: String,
+    @Json(name = "refresh_token") val refreshToken: String,
+    @Json(name = "expires_in") val expiresIn: String? = null
+)
+
+/** Everything stored under users/{uid}. */
+@JsonClass(generateAdapter = true)
+data class CloudData(
+    val apps: List<FirebasePwaApp> = emptyList(),
+    val categories: List<String> = emptyList()
 )

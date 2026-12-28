@@ -154,6 +154,8 @@ fun PwaHubMainScreen(
     val authError by viewModel.authError.collectAsStateWithLifecycle()
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
     val syncSuccessMessage by viewModel.syncSuccessMessage.collectAsStateWithLifecycle()
+    val cloudConflict by viewModel.cloudConflict.collectAsStateWithLifecycle()
+    var showRestoreConfirm by remember { mutableStateOf(false) }
 
     var activeAppUrl by remember { mutableStateOf<String?>(null) }
     var selectedCategory by remember { mutableStateOf("ყველა") }
@@ -601,7 +603,7 @@ fun PwaHubMainScreen(
                 },
                 onLogout = { viewModel.firebaseLogout() },
                 onUpload = { viewModel.syncToCloud() },
-                onDownload = { viewModel.syncFromCloud() },
+                onDownload = { showRestoreConfirm = true },
                 onChangeEmail = { newEmail, currentPass, onSuccess ->
                     viewModel.changeEmail(newEmail, currentPass, onSuccess)
                 },
@@ -799,6 +801,27 @@ fun PwaHubMainScreen(
             textSecondary = textSecondary,
             borderColor = borderColor,
             accentColor = accentColor
+        )
+    }
+
+    if (showRestoreConfirm) {
+        RestoreConfirmDialog(
+            onConfirm = {
+                showRestoreConfirm = false
+                viewModel.syncFromCloud()
+            },
+            onDismiss = { showRestoreConfirm = false }
+        )
+    }
+
+    if (cloudConflict) {
+        CloudConflictDialog(
+            onUseCloud = {
+                viewModel.dismissCloudConflict()
+                viewModel.syncFromCloud()
+            },
+            onUsePhone = { viewModel.syncToCloud() },
+            onDismiss = { viewModel.dismissCloudConflict() }
         )
     }
 }
