@@ -26,4 +26,6 @@ Assert-Ok 'git push'
 
 Write-Host ''
 Write-Host 'Done. The APK build is running:'
-gh repo view --json url --jq '.url + "/actions"'
+gh workflow run android.yml
+Assert-Ok 'Starting the build'
+gh repo view --json url --jq .url
