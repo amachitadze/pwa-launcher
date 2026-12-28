@@ -50,6 +50,9 @@ android {
   testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
+// Room writes one JSON file per database version; they are committed.
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {

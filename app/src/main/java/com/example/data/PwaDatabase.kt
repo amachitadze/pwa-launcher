@@ -79,7 +79,12 @@ interface PwaAppDao {
     suspend fun updateCategory(category: AppCategory)
 }
 
-@Database(entities = [PwaApp::class, AppCategory::class], version = 4, exportSchema = false)
+/**
+ * Updates must keep the user's data. When an entity changes: raise [version], add the step
+ * (for added columns or tables: autoMigrations = [AutoMigration(from = 4, to = 5)]) and commit
+ * the new file in app/schemas. CI fails while that file is missing or out of date.
+ */
+@Database(entities = [PwaApp::class, AppCategory::class], version = 4, exportSchema = true)
 abstract class PwaDatabase : RoomDatabase() {
     abstract fun pwaAppDao(): PwaAppDao
 
@@ -94,7 +99,6 @@ abstract class PwaDatabase : RoomDatabase() {
                     PwaDatabase::class.java,
                     "pwa_database"
                 )
-                .fallbackToDestructiveMigration()
                 .build()
                 INSTANCE = instance
                 instance
