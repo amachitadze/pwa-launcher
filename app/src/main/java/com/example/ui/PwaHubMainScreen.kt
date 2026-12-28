@@ -28,7 +28,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import android.app.Activity
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.SharedLinkPayload
 import com.example.data.AppCategory
+import com.example.data.AppsLayout
+import com.example.ui.theme.MyApplicationTheme
 import com.example.data.PwaApp
 
 // Dynamic Bento theme palette (supports Light & Dark modes)
@@ -160,8 +166,22 @@ fun PwaHubMainScreen(
     var activeAppUrl by remember { mutableStateOf<String?>(null) }
     var selectedCategory by remember { mutableStateOf("ყველა") }
 
-    // Theme Toggle State
-    var isDarkTheme by remember { mutableStateOf(false) }
+    // Theme: follows the phone until the user picks one
+    val darkChoice by viewModel.darkTheme.collectAsStateWithLifecycle()
+    val isDarkTheme = darkChoice ?: isSystemInDarkTheme()
+    val layouts by viewModel.layouts.collectAsStateWithLifecycle()
+    var showCategorySheet by remember { mutableStateOf(false) }
+    var showLayoutSheet by remember { mutableStateOf(false) }
+    val snackbarHost = remember { SnackbarHostState() }
+
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !isDarkTheme
+            isAppearanceLightNavigationBars = !isDarkTheme
+        }
+    }
 
     // Search Toggle State
     var isSearchActive by remember { mutableStateOf(false) }
@@ -208,7 +228,6 @@ fun PwaHubMainScreen(
         }
     }
 
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(pendingSharedLink?.id) {
@@ -220,9 +239,8 @@ fun PwaHubMainScreen(
             selectedAppForMenu = null
             editingApp = null
             showCategoryManageDialog = false
-            if (drawerState.isOpen) {
-                drawerState.close()
-            }
+            showCategorySheet = false
+            showLayoutSheet = false
             urlInput = pendingSharedLink.url
             customTitleInput = pendingSharedLink.title.orEmpty()
             addCategoryInput = if (selectedCategory == "ყველა") "ზოგადი" else selectedCategory
@@ -235,12 +253,6 @@ fun PwaHubMainScreen(
         BackHandler { activeAppUrl = null }
         PwaWebView(url = activeAppUrl!!, onClose = { activeAppUrl = null })
         return
-    }
-
-    if (drawerState.isOpen) {
-        BackHandler {
-            coroutineScope.launch { drawerState.close() }
-        }
     }
 
     if (isSearchActive) {
@@ -261,54 +273,20 @@ fun PwaHubMainScreen(
         }
     }
 
-    // Adaptive Theme Colors
-    val canvasBg = if (isDarkTheme) Color(0xFF0F172A) else Color(0xFFF8FAFC)
-    val cardSurfaceBg = if (isDarkTheme) Color(0xFF1E293B) else Color.White
-    val textPrimary = if (isDarkTheme) Color.White else Color(0xFF0F172A)
-    val textSecondary = if (isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B)
-    val borderColor = if (isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)
-    val pillActiveBg = if (isDarkTheme) Color(0xFF38BDF8) else Color(0xFF0F172A)
-    val pillActiveText = if (isDarkTheme) Color(0xFF0F172A) else Color.White
-    val accentColor = if (isDarkTheme) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    val colors = LauncherColors.of(isDarkTheme)
+    val canvasBg = colors.canvas
+    val cardSurfaceBg = colors.card
+    val textPrimary = colors.text
+    val textSecondary = colors.muted
+    val borderColor = colors.line
+    val accentColor = colors.accent
 
     val openAddSheet: () -> Unit = {
         addCategoryInput = if (selectedCategory == "ყველა") "ზოგადი" else selectedCategory
         showAddDialog = true
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        gesturesEnabled = !isControlCenterOpen && !isReorderMode,
-        drawerContent = {
-            LauncherCategoriesDrawerSheet(
-                apps = apps,
-                categories = categories,
-                selectedCategory = selectedCategory,
-                onSelectCategory = { catName ->
-                    selectedCategory = catName
-                    coroutineScope.launch { drawerState.close() }
-                },
-                onManageCategories = {
-                    coroutineScope.launch {
-                        drawerState.close()
-                        showCategoryManageDialog = true
-                    }
-                },
-                onClose = {
-                    coroutineScope.launch { drawerState.close() }
-                },
-                cardSurfaceBg = cardSurfaceBg,
-                canvasBg = canvasBg,
-                textPrimary = textPrimary,
-                textSecondary = textSecondary,
-                borderColor = borderColor,
-                pillActiveBg = pillActiveBg,
-                pillActiveText = pillActiveText,
-                accentColor = accentColor
-            )
-        },
-        modifier = modifier.fillMaxSize()
-    ) {
+    MyApplicationTheme(darkTheme = isDarkTheme) {
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -323,39 +301,23 @@ fun PwaHubMainScreen(
                     .navigationBarsPadding()
                     .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 4.dp)
             ) {
-                // Header Bar
-                LauncherTopHeader(
-                    isDarkTheme = isDarkTheme,
-                    isSearchActive = isSearchActive,
+                HomeHeader(
+                    title = if (selectedCategory == "ყველა") "ყველა აპი" else selectedCategory,
+                    subtitle = run {
+                        val count = if (selectedCategory == "ყველა") apps.size else apps.count { it.category == selectedCategory }
+                        val account = if (isFirebaseLoggedIn) " · " + (firebaseEmail ?: "ანგარიში") else ""
+                        "$count აპი$account"
+                    },
                     isReorderMode = isReorderMode,
-                    isControlCenterOpen = isControlCenterOpen,
-                    isFirebaseLoggedIn = isFirebaseLoggedIn,
-                    firebaseEmail = firebaseEmail,
-                    totalAppsCount = apps.size,
-                    selectedCategory = selectedCategory,
-                    onOpenCategoriesDrawer = {
-                        coroutineScope.launch { drawerState.open() }
-                    },
-                    onToggleSearch = {
-                        isSearchActive = !isSearchActive
-                        if (isSearchActive) isControlCenterOpen = false
-                    },
-                    onToggleControlCenter = {
-                        val opening = !isControlCenterOpen
-                        isControlCenterOpen = opening
-                        if (opening) {
-                            isSearchActive = false
-                        } else {
-                            viewModel.clearAuthError()
-                            viewModel.clearSyncSuccessMessage()
-                        }
-                    },
+                    isSearchActive = isSearchActive,
                     onReorderDone = { isReorderMode = false },
-                    textPrimary = textPrimary,
-                    textSecondary = textSecondary,
-                    cardSurfaceBg = cardSurfaceBg,
-                    borderColor = borderColor,
-                    accentColor = accentColor
+                    onPickLayout = { showLayoutSheet = true },
+                    onToggleSearch = { isSearchActive = !isSearchActive },
+                    onOpenSettings = {
+                        isSearchActive = false
+                        isControlCenterOpen = true
+                    },
+                    colors = colors
                 )
 
             // Animated Expandable Search Bar
@@ -474,7 +436,10 @@ fun PwaHubMainScreen(
                 }
             }
 
-            // 3-Column Bento Grid Canvas
+            // Apps in the layout chosen for this category; dragging works in Bento only
+            val layout = if (isReorderMode) AppsLayout.BENTO else layouts[selectedCategory] ?: AppsLayout.BENTO
+            val openApp: (PwaApp) -> Unit = { app -> if (!isReorderMode) activeAppUrl = app.url }
+            val openMenu: (PwaApp) -> Unit = { app -> selectedAppForMenu = app }
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -536,30 +501,32 @@ fun PwaHubMainScreen(
                             }
                         }
                     }
-                } else {
-                    VibrantPackedBentoGrid(
+                } else when (layout) {
+                    AppsLayout.BENTO -> VibrantPackedBentoGrid(
                         apps = filteredApps,
                         allCategories = categories,
                         isDarkTheme = isDarkTheme,
                         isReorderMode = isReorderMode,
-                        onAppClick = { app ->
-                            if (!isReorderMode) {
-                                activeAppUrl = app.url
-                            }
-                        },
-                        onOpenAppMenu = { app ->
-                            selectedAppForMenu = app
-                        },
+                        onAppClick = openApp,
+                        onOpenAppMenu = openMenu,
                         onMoveApps = { fromAppId, toAppId ->
                             viewModel.moveAppByIds(fromAppId, toAppId)
-                        },
-                        onAddSlotClick = openAddSheet,
-                        cardSurfaceBg = cardSurfaceBg,
-                        borderColor = borderColor,
-                        textSecondary = textSecondary,
-                        accentColor = accentColor
+                        }
                     )
+                    AppsLayout.GRID -> AppsIconGrid(filteredApps, openApp, openMenu, colors)
+                    AppsLayout.LIST -> AppsList(filteredApps, openApp, openMenu, colors)
+                    AppsLayout.CARDS -> AppsLargeCards(filteredApps, openApp, openMenu, colors)
                 }
+            }
+
+            SnackbarHost(snackbarHost)
+            if (!isReorderMode) {
+                HomeBottomBar(
+                    categoryLabel = if (selectedCategory == "ყველა") "კატეგორიები" else selectedCategory,
+                    onOpenCategories = { showCategorySheet = true },
+                    onAddApp = openAddSheet,
+                    colors = colors
+                )
             }
         }
         }
@@ -620,7 +587,7 @@ fun PwaHubMainScreen(
                 isReorderMode = isReorderMode,
                 categoriesCount = categories.size,
                 totalAppsCount = apps.size,
-                onToggleTheme = { isDarkTheme = !isDarkTheme },
+                onToggleTheme = { viewModel.setDarkTheme(!isDarkTheme) },
                 onManageCategories = {
                     isControlCenterOpen = false
                     showCategoryManageDialog = true
@@ -646,7 +613,6 @@ fun PwaHubMainScreen(
                 accentColor = accentColor
             )
         }
-    }
     }
 
     // Bottom-Up Add App Sheet
@@ -704,7 +670,9 @@ fun PwaHubMainScreen(
             onEditCategoryNameChange = { editCategoryNameInput = it },
             onSaveEditCategory = { cat ->
                 if (editCategoryNameInput.isNotBlank()) {
-                    viewModel.updateCategory(cat, editCategoryNameInput)
+                    viewModel.updateCategory(cat, editCategoryNameInput) { newName ->
+                        if (selectedCategory == cat.name) selectedCategory = newName
+                    }
                     editingCategoryItem = null
                     editCategoryNameInput = ""
                 }
@@ -795,6 +763,14 @@ fun PwaHubMainScreen(
                 val appToDelete = currentApp
                 selectedAppForMenu = null
                 viewModel.deleteApp(appToDelete)
+                coroutineScope.launch {
+                    val result = snackbarHost.showSnackbar(
+                        message = "„${appToDelete.title}“ წაიშალა",
+                        actionLabel = "დაბრუნება",
+                        duration = SnackbarDuration.Long
+                    )
+                    if (result == SnackbarResult.ActionPerformed) viewModel.restoreApp(appToDelete)
+                }
             },
             cardSurfaceBg = cardSurfaceBg,
             textPrimary = textPrimary,
@@ -824,251 +800,44 @@ fun PwaHubMainScreen(
             onDismiss = { viewModel.dismissCloudConflict() }
         )
     }
-}
 
-@Composable
-fun LauncherCategoriesDrawerSheet(
-    apps: List<PwaApp>,
-    categories: List<AppCategory>,
-    selectedCategory: String,
-    onSelectCategory: (String) -> Unit,
-    onManageCategories: () -> Unit,
-    onClose: () -> Unit,
-    cardSurfaceBg: Color,
-    canvasBg: Color,
-    textPrimary: Color,
-    textSecondary: Color,
-    borderColor: Color,
-    pillActiveBg: Color,
-    pillActiveText: Color,
-    accentColor: Color
-) {
-    ModalDrawerSheet(
-        drawerContainerColor = cardSurfaceBg,
-        drawerShape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp),
-        modifier = Modifier
-            .widthIn(max = 310.dp)
-            .fillMaxHeight()
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = accentColor.copy(alpha = 0.14f),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Category,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = "კატეგორიები",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = textPrimary
-                        )
-                        Text(
-                            text = "${categories.size} კატეგორია",
-                            fontSize = 12.sp,
-                            color = textSecondary
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onClose,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("drawer_close_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "დახურვა",
-                        tint = textSecondary
-                    )
-                }
-            }
-
-            HorizontalDivider(
-                color = borderColor,
-                modifier = Modifier.padding(top = 8.dp)
-            )
-
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 12.dp)
-            ) {
-                item(key = "all") {
-                    val isAllSelected = selectedCategory == "ყველა"
-                    DrawerCategoryRow(
-                        label = "ყველა",
-                        count = apps.size,
-                        icon = Icons.Default.Apps,
-                        isSelected = isAllSelected,
-                        onClick = { onSelectCategory("ყველა") },
-                        canvasBg = canvasBg,
-                        textPrimary = textPrimary,
-                        textSecondary = textSecondary,
-                        borderColor = borderColor,
-                        pillActiveBg = pillActiveBg,
-                        pillActiveText = pillActiveText,
-                        modifier = Modifier.testTag("drawer_category_all")
-                    )
-                }
-
-                items(categories, key = { it.id }) { cat ->
-                    val isSelected = selectedCategory == cat.name
-                    val count = remember(apps, cat.name) {
-                        apps.count { it.category == cat.name }
-                    }
-                    DrawerCategoryRow(
-                        label = cat.name,
-                        count = count,
-                        icon = Icons.Default.Label,
-                        isSelected = isSelected,
-                        onClick = { onSelectCategory(cat.name) },
-                        canvasBg = canvasBg,
-                        textPrimary = textPrimary,
-                        textSecondary = textSecondary,
-                        borderColor = borderColor,
-                        pillActiveBg = pillActiveBg,
-                        pillActiveText = pillActiveText,
-                        modifier = Modifier.testTag("drawer_category_${cat.id}")
-                    )
-                }
-
-                if (categories.isEmpty()) {
-                    item(key = "empty_hint") {
-                        Text(
-                            text = "კატეგორიები ჯერ არ დამატებულა. დასამატებლად დააჭირეთ ქვემოთ ღილაკს.",
-                            fontSize = 12.sp,
-                            color = textSecondary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-            }
-
-            HorizontalDivider(
-                color = borderColor,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
-
-            Button(
-                onClick = onManageCategories,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = accentColor,
-                    contentColor = Color.White
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("drawer_manage_categories_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Tune,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "კატეგორიების მართვა",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
+    if (showCategorySheet) {
+        CategorySheet(
+            apps = apps,
+            categories = categories,
+            selected = selectedCategory,
+            allKey = "ყველა",
+            layoutOf = { name -> layouts[name] ?: AppsLayout.BENTO },
+            onSelect = { name ->
+                selectedCategory = name
+                showCategorySheet = false
+            },
+            onManage = {
+                showCategorySheet = false
+                showCategoryManageDialog = true
+            },
+            onDismiss = { showCategorySheet = false },
+            colors = colors
+        )
     }
-}
 
-@Composable
-private fun DrawerCategoryRow(
-    label: String,
-    count: Int,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    canvasBg: Color,
-    textPrimary: Color,
-    textSecondary: Color,
-    borderColor: Color,
-    pillActiveBg: Color,
-    pillActiveText: Color,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = if (isSelected) pillActiveBg else canvasBg,
-        border = BorderStroke(1.dp, if (isSelected) pillActiveBg else borderColor),
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (isSelected) pillActiveText else textSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = label,
-                    fontSize = 14.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                    color = if (isSelected) pillActiveText else textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (isSelected) pillActiveText.copy(alpha = 0.18f) else borderColor.copy(alpha = 0.55f)
-            ) {
-                Text(
-                    text = count.toString(),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isSelected) pillActiveText else textSecondary,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                )
-            }
-        }
+    if (showLayoutSheet) {
+        LayoutSheet(
+            categoryLabel = if (selectedCategory == "ყველა") "ყველა აპი" else selectedCategory,
+            current = layouts[selectedCategory] ?: AppsLayout.BENTO,
+            onPick = { layout, everywhere ->
+                val targets = if (everywhere) {
+                    listOf("ყველა") + categories.map { it.name } + apps.map { it.category }
+                } else {
+                    listOf(selectedCategory)
+                }
+                viewModel.setLayout(targets.distinct(), layout)
+                showLayoutSheet = false
+            },
+            onDismiss = { showLayoutSheet = false },
+            colors = colors
+        )
+    }
     }
 }
 
@@ -1535,53 +1304,6 @@ fun VibrantBentoCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun VibrantAddSlotCard(
-    onClick: () -> Unit,
-    cardSurfaceBg: Color,
-    borderColor: Color,
-    textSecondary: Color,
-    accentColor: Color
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = cardSurfaceBg,
-        border = BorderStroke(1.5.dp, borderColor),
-        modifier = Modifier
-            .fillMaxSize()
-            .clickable { onClick() }
-            .testTag("add_slot_card")
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = accentColor.copy(alpha = 0.15f),
-                modifier = Modifier.size(38.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "ახალი აპი",
-                        tint = accentColor,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "ახალი აპი",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = textSecondary
-            )
         }
     }
 }

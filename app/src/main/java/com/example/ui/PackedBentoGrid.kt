@@ -9,7 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,19 +30,14 @@ fun VibrantPackedBentoGrid(
     onAppClick: (PwaApp) -> Unit,
     onOpenAppMenu: (PwaApp) -> Unit,
     onMoveApps: (fromAppId: Int, toAppId: Int) -> Unit,
-    onAddSlotClick: () -> Unit,
-    cardSurfaceBg: Color,
-    borderColor: Color,
-    textSecondary: Color,
-    accentColor: Color,
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
 
-    // Pack items tightly into the 3-column Bento grid with zero gaps, including the 1x1 add slot
-    val (packedItems, addSlot) = remember(apps, isReorderMode) {
-        BentoGridPacker.pack(apps, hasAddSlot = !isReorderMode)
+    // Pack items tightly into the 3-column Bento grid with zero gaps; adding lives in the bottom bar
+    val packedItems = remember(apps) {
+        BentoGridPacker.pack(apps, hasAddSlot = false).first
     }
 
     var draggingAppId by remember { mutableStateOf<Int?>(null) }
@@ -69,7 +63,7 @@ fun VibrantPackedBentoGrid(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 32.dp)
+            .padding(top = 8.dp, bottom = 12.dp)
     ) {
         val totalWidth = maxWidth
         val spacing = 10.dp
@@ -83,7 +77,6 @@ fun VibrantPackedBentoGrid(
         val spacingPx = with(density) { spacing.toPx() }
 
         val maxRow = (packedItems.maxOfOrNull { it.row + it.rowSpan } ?: 0)
-            .coerceAtLeast(addSlot?.let { it.row + it.rowSpan } ?: 0)
 
         val totalGridHeight = if (maxRow > 0) {
             (rowHeight * maxRow) + (spacing * (maxRow - 1).coerceAtLeast(0))
@@ -260,26 +253,6 @@ fun VibrantPackedBentoGrid(
                 }
             }
 
-            if (addSlot != null) {
-                val slotWidth = colWidth
-                val slotHeight = rowHeight
-                val baseOffsetX = (colWidth + spacing) * addSlot.col
-                val baseOffsetY = (rowHeight + spacing) * addSlot.row
-
-                Box(
-                    modifier = Modifier
-                        .offset(x = baseOffsetX, y = baseOffsetY)
-                        .size(width = slotWidth, height = slotHeight)
-                ) {
-                    VibrantAddSlotCard(
-                        onClick = onAddSlotClick,
-                        cardSurfaceBg = cardSurfaceBg,
-                        borderColor = borderColor,
-                        textSecondary = textSecondary,
-                        accentColor = accentColor
-                    )
-                }
-            }
         }
     }
 }

@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppCategory
+import com.example.data.AppsLayout
+import com.example.data.LauncherPrefs
 import com.example.data.CloudData
 import com.example.data.FirebasePwaApp
 import com.example.data.FirebaseService
@@ -59,6 +61,22 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val syncMutex = Mutex()
 
+    private val prefs = LauncherPrefs(application)
+    private val _layouts = MutableStateFlow(prefs.layouts())
+    val layouts = _layouts.asStateFlow()
+    private val _darkTheme = MutableStateFlow(prefs.darkTheme)
+    val darkTheme = _darkTheme.asStateFlow()
+
+    fun setLayout(categories: List<String>, layout: AppsLayout) {
+        categories.forEach { prefs.setLayout(it, layout) }
+        _layouts.value = prefs.layouts()
+    }
+
+    fun setDarkTheme(dark: Boolean) {
+        prefs.darkTheme = dark
+        _darkTheme.value = dark
+    }
+
     init {
         val database = PwaDatabase.getDatabase(application)
         repository = PwaRepository(database.pwaAppDao())
@@ -105,7 +123,7 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun updateCategory(category: AppCategory, newName: String) {
+    fun updateCategory(category: AppCategory, newName: String, onRenamed: (String) -> Unit = {}) {
         val trimmed = newName.trim()
         if (trimmed.isBlank() || trimmed.equals(category.name, ignoreCase = true)) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -119,6 +137,9 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
             allApps.value.filter { it.category == oldName }.forEach { app ->
                 repository.update(app.copy(category = trimmed))
             }
+            prefs.renameLayout(oldName, trimmed)
+            _layouts.value = prefs.layouts()
+            withContext(Dispatchers.Main) { onRenamed(trimmed) }
             autoCloudSync()
         }
     }
@@ -126,6 +147,8 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteCategory(category: AppCategory) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.deleteCategory(category)
+            prefs.removeLayout(category.name)
+            _layouts.value = prefs.layouts()
             allApps.value.filter { it.category == category.name }.forEach { app ->
                 repository.update(app.copy(category = "ზოგადი"))
             }
@@ -267,6 +290,14 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteApp(app: PwaApp) {
         viewModelScope.launch {
             repository.delete(app)
+            autoCloudSync()
+        }
+    }
+
+    /** Undo of [deleteApp]: the row comes back with its old id and place. */
+    fun restoreApp(app: PwaApp) {
+        viewModelScope.launch {
+            repository.insert(app)
             autoCloudSync()
         }
     }
