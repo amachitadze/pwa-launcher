@@ -15,7 +15,8 @@ sealed interface PageEvent {
     /** Only a user name was entered so far (two-step sign-in). */
     data class Login(val host: String, val login: String) : PageEvent
 
-    data class Credentials(val host: String, val login: String, val password: String) : PageEvent
+    /** [submitted] is false while the person has typed but not visibly signed in yet. */
+    data class Credentials(val host: String, val login: String, val password: String, val submitted: Boolean) : PageEvent
 }
 
 private const val BRIDGE = "pwaVault"
@@ -23,48 +24,90 @@ private const val BRIDGE = "pwaVault"
 /**
  * Watches sign-in forms. It only reports; the app decides, asks the owner, and takes the site's
  * address from the browser engine, never from the message.
+ *
+ * It follows what is typed rather than looking for a form, so fields inside web components and
+ * sign-in buttons that submit nothing are covered too.
  */
 private val SCRIPT = """
 (function () {
   if (window !== window.top || window.__pwaVaultWatch) return;
   window.__pwaVaultWatch = true;
+  var secret = null, password = '', login = '', reported = '';
   function send(o) { try { window.$BRIDGE.postMessage(JSON.stringify(o)); } catch (e) {} }
-  function visible(i) { return !i.disabled && i.getClientRects().length > 0; }
-  function inputs() { return Array.prototype.filter.call(document.querySelectorAll('input'), visible); }
-  function capture() {
-    var all = inputs();
-    var secrets = all.filter(function (i) { return i.type === 'password' && i.value; });
-    var before = secrets.length ? all.slice(0, all.indexOf(secrets[0])) : all;
-    var names = before.filter(function (i) { return /^(text|email|tel)$/.test(i.type) && i.value; });
-    var name = names.pop();
-    if (secrets.length) {
-      send({ type: 'credentials', login: name ? name.value : '', password: secrets[secrets.length - 1].value });
-    } else if (name && (name.type === 'email' || /user|email|login/i.test(name.autocomplete + name.name + name.id))) {
-      send({ type: 'login', login: name.value });
-    }
+  function origin(e) { return (e.composedPath && e.composedPath()[0]) || e.target; }
+  function shown(i) { return i.isConnected && !i.disabled && i.getClientRects().length > 0; }
+  function isName(i) { return /^(text|email|tel)$/.test(i.type); }
+  function read(i) {
+    if (!i || i.tagName !== 'INPUT' || !i.value) return;
+    // A field turned into plain text by a "show password" button is still the password
+    if (i.type === 'password' || i === secret) { secret = i; password = i.value; }
+    else if (isName(i) && !/search|otp|captcha/i.test(i.name + i.id + i.autocomplete)) { login = i.value; }
   }
-  document.addEventListener('submit', capture, true);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Enter') capture(); }, true);
-  document.addEventListener('click', function (e) {
-    var b = e.target && e.target.closest && e.target.closest('button, input[type=submit], input[type=button], [role=button]');
-    if (!b) return;
-    var label = (b.innerText || b.value || '').toLowerCase();
-    var submits = b.type === 'submit' || /log ?in|sign ?in|sign ?up|continue|next|შესვლა|გაგრძელება|войти|далее/.test(label);
-    if (submits) capture();
+  // Fields filled by the browser never fire an event, so look once more before reporting
+  function scan() {
+    var all = Array.prototype.filter.call(document.querySelectorAll('input'), shown);
+    var secrets = all.filter(function (i) { return i.type === 'password' && i.value; });
+    if (!secrets.length) return;
+    read(secrets[secrets.length - 1]);
+    all.slice(0, all.indexOf(secrets[0])).forEach(read);
+  }
+  function report(submitted) {
+    scan();
+    if (!password) {
+      if (submitted && login) send({ type: 'login', login: login });
+      return;
+    }
+    var key = login + '\n' + password + '\n' + submitted;
+    if (key === reported) return;
+    reported = key;
+    send({ type: 'credentials', login: login, password: password, submitted: submitted });
+  }
+  document.addEventListener('input', function (e) { read(origin(e)); }, true);
+  document.addEventListener('change', function (e) { read(origin(e)); report(false); }, true);
+  document.addEventListener('submit', function () { report(true); }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { read(origin(e)); report(true); }
   }, true);
-  var had = null, waiting = false;
+  document.addEventListener('click', function (e) {
+    var t = origin(e);
+    var b = t && t.closest && t.closest('button, a, input[type=submit], input[type=button], [role=button]');
+    if (!b) return;
+    var label = ((b.innerText || b.value || '') + ' ' + (b.getAttribute('aria-label') || '')).toLowerCase();
+    if (/show|hide|forgot|ჩვენება|დამალვა|დაგავიწყ|показать|скрыть|забыли/.test(label)) return;
+    var submits = (b.type === 'submit' && b.form) ||
+      /log ?[io]n|sign ?[iu]n|sign ?up|submit|continue|next|შესვლა|შედი|ავტორიზ|რეგისტრ|გაგრძელება|войти|вход|далее|регистрац/.test(label);
+    if (submits) report(true);
+  }, true);
+  window.addEventListener('pagehide', function () { report(true); });
+  var had = null;
   function check() {
-    waiting = false;
-    var has = inputs().some(function (i) { return i.type === 'password'; });
+    // The password field going away after it was filled is what signing in looks like
+    if (secret && !shown(secret)) { report(true); secret = null; password = ''; }
+    var has = Array.prototype.some.call(document.querySelectorAll('input[type=password]'), shown) || !!secret;
     if (has !== had) { had = has; send({ type: 'form', present: has }); }
   }
-  function later() { if (!waiting) { waiting = true; setTimeout(check, 300); } }
-  function start() {
-    new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
-    check();
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  setInterval(check, 700);
 })();
+""".trimIndent()
+
+/** Reads the sign-in fields as they are now, for saving by hand. Returns "login\u0000password" or "". */
+val READ_FIELDS_SCRIPT = """
+(function () {
+  function all(root, out) {
+    Array.prototype.forEach.call(root.querySelectorAll('*'), function (e) {
+      if (e.tagName === 'INPUT') out.push(e);
+      if (e.shadowRoot) all(e.shadowRoot, out);
+    });
+    return out;
+  }
+  var inputs = all(document, []).filter(function (i) { return i.getClientRects().length > 0; });
+  var secrets = inputs.filter(function (i) { return i.type === 'password' && i.value; });
+  if (!secrets.length) return '';
+  var names = inputs.slice(0, inputs.indexOf(secrets[0])).filter(function (i) {
+    return /^(text|email|tel)$/.test(i.type) && i.value;
+  });
+  return (names.length ? names[names.length - 1].value : '') + '\u0000' + secrets[secrets.length - 1].value;
+})()
 """.trimIndent()
 
 /**
@@ -86,7 +129,7 @@ fun WebView.watchSignInForms(onEvent: (PageEvent) -> Unit) {
             "form" -> onEvent(PageEvent.Form(data.optBoolean("present")))
             "login" -> onEvent(PageEvent.Login(host, data.optString("login")))
             "credentials" -> data.optString("password").takeIf { it.isNotEmpty() }?.let {
-                onEvent(PageEvent.Credentials(host, data.optString("login"), it))
+                onEvent(PageEvent.Credentials(host, data.optString("login"), it, data.optBoolean("submitted")))
             }
         }
     }
