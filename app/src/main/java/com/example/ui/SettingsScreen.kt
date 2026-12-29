@@ -1,5 +1,7 @@
 package com.example.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +38,7 @@ fun SettingsScreen(
     onReorder: () -> Unit,
     onManageCategories: () -> Unit,
     onRestore: () -> Unit,
+    onPickLayout: () -> Unit,
     onClose: () -> Unit,
     colors: LauncherColors
 ) {
@@ -119,11 +122,16 @@ fun SettingsScreen(
                                 )
                             }
                         }
+                        Group(colors) {
+                            NavRow(Icons.Default.Dashboard, "განლაგება", "თითო კატეგორიას თავისი აქვს", colors, onPickLayout)
+                        }
                         Label("აპები", colors)
                         Group(colors) {
                             NavRow(Icons.Default.OpenWith, "ბარათების გადალაგება", null, colors, onReorder)
                             NavRow(Icons.Default.Folder, "კატეგორიები", "$categoriesCount კატეგორია", colors, onManageCategories)
                         }
+                        Label("სარეზერვო ასლი", colors)
+                        BackupRows(viewModel, colors)
                         val context = LocalContext.current
                         val version = remember {
                             context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
@@ -144,6 +152,37 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BackupRows(viewModel: PwaViewModel, colors: LauncherColors) {
+    val message by viewModel.backupMessage.collectAsStateWithLifecycle()
+    var chosen by remember { mutableStateOf<android.net.Uri?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) viewModel.exportToFile(uri)
+    }
+    val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { chosen = it }
+
+    Group(colors) {
+        NavRow(Icons.Default.Download, "ფაილში შენახვა", "აპები და კატეგორიები, ანგარიშის გარეშეც", colors) {
+            save.launch("pwa-launcher-apps.json")
+        }
+        NavRow(Icons.Default.Upload, "ფაილიდან აღდგენა", null, colors) { load.launch(arrayOf("*/*")) }
+    }
+    message?.let { Notice(it, isError = false) }
+    chosen?.let { uri ->
+        LauncherDialog(
+            title = "აღვადგინოთ ფაილიდან?",
+            text = "ამ ტელეფონის აპები და კატეგორიები ფაილში შენახულით შეიცვლება.",
+            colors = colors,
+            primary = DialogChoice("ჩანაცვლება") {
+                viewModel.importFromFile(uri)
+                chosen = null
+            },
+            onDismiss = { chosen = null },
+            DialogChoice("გაუქმება") { chosen = null }
+        )
     }
 }
 

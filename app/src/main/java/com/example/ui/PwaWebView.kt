@@ -1,5 +1,11 @@
 package com.example.ui
 
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import com.example.data.hostOf
 import com.example.data.VaultEntry
 import com.example.data.mayFill
 import org.json.JSONObject
@@ -100,7 +106,29 @@ fun PwaWebView(
     var failed by remember(url) { mutableStateOf(false) }
     var isMenuOpen by remember { mutableStateOf(false) }
     var isVaultOpen by remember { mutableStateOf(false) }
+    var savingLogin by remember { mutableStateOf(false) }
     val vaultViewModel: VaultViewModel = viewModel()
+    var hasPasswordField by remember { mutableStateOf(false) }
+    var offer by remember { mutableStateOf<VaultEntry?>(null) }
+    var findQuery by remember { mutableStateOf<String?>(null) }
+    var findResult by remember { mutableStateOf("") }
+    val neverSave = remember { NeverSaveSites(context) }
+    // In memory only: what was just filled or already asked about is not offered again
+    val seen = remember { mutableSetOf<Triple<String, String, String>>() }
+    val typedLogins = remember { mutableMapOf<String, String>() }
+    val onPageEvent: (PageEvent) -> Unit = { event ->
+        when (event) {
+            is PageEvent.Form -> hasPasswordField = event.present
+            is PageEvent.Login -> typedLogins[event.host] = event.login
+            is PageEvent.Credentials -> {
+                val login = event.login.ifBlank { typedLogins[event.host].orEmpty() }
+                val key = Triple(hostOf(event.host), login, event.password)
+                if (!neverSave.contains(event.host) && seen.add(key)) {
+                    offer = VaultEntry(site = event.host, login = login, password = event.password)
+                }
+            }
+        }
+    }
     var desktopMode by remember(url) { mutableStateOf(startInDesktopMode) }
 
     // A page's file input opens the system picker; the page must always get an answer
@@ -135,14 +163,24 @@ fun PwaWebView(
         VaultScreen(
             viewModel = vaultViewModel,
             colors = colors,
-            onClose = { isVaultOpen = false },
-            pageUrl = webView?.url ?: currentPageUrl,
-            onFill = { entry -> webView?.let { fillLogin(it, entry) } }
+            onClose = {
+                isVaultOpen = false
+                savingLogin = false
+            },
+            pageUrl = if (savingLogin) null else webView?.url ?: currentPageUrl,
+            onFill = { entry ->
+                seen.add(Triple(hostOf(webView?.url.orEmpty()), entry.login, entry.password))
+                webView?.let { fillLogin(it, entry) }
+            }
         )
     }
 
     if (isMenuOpen) {
-        ModalBottomSheet(onDismissRequest = { isMenuOpen = false }, containerColor = colors.card) {
+        ModalBottomSheet(
+            onDismissRequest = { isMenuOpen = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.card
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -151,33 +189,41 @@ fun PwaWebView(
                     .padding(bottom = 16.dp)
             ) {
                 val address = webView?.url?.takeIf { it.isNotBlank() } ?: currentPageUrl
-                ActionRow(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        webView?.title?.takeIf { it.isNotBlank() } ?: hostOf(address),
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.text,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { isMenuOpen = false }) {
+                        Icon(Icons.Default.Close, contentDescription = "დახურვა", tint = colors.text)
+                    }
+                }
+                fun choose(action: () -> Unit): () -> Unit = {
+                    isMenuOpen = false
+                    action()
+                }
+                MenuRow(Icons.Default.Refresh, "თავიდან ჩატვირთვა", colors, choose { webView?.reload() })
+                MenuRow(Icons.Default.Search, "გვერდზე ძიება", colors, choose { findQuery = "" })
+                MenuRow(
                     if (desktopMode) Icons.Default.PhoneAndroid else Icons.Default.DesktopWindows,
                     if (desktopMode) "ტელეფონის ვერსია" else "კომპიუტერის ვერსია",
-                    colors.text
-                ) {
-                    desktopMode = !desktopMode
-                    onDesktopModeChange(desktopMode)
-                    webView?.settings?.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else null
-                    webView?.reload()
-                    isMenuOpen = false
-                }
-                ActionRow(Icons.Default.Key, "პაროლის შევსება", colors.text) {
-                    isMenuOpen = false
-                    isVaultOpen = true
-                }
-                ActionRow(Icons.Default.Share, "გაზიარება", colors.text) {
-                    isMenuOpen = false
-                    shareLink(context, address, webView?.title)
-                }
-                ActionRow(Icons.Default.ContentCopy, "ლინკის კოპირება", colors.text) {
-                    isMenuOpen = false
-                    copyLink(context, address)
-                }
-                ActionRow(Icons.Default.OpenInBrowser, "ბრაუზერში გახსნა", colors.text) {
-                    isMenuOpen = false
-                    openInBrowser(context, address)
-                }
+                    colors,
+                    choose {
+                        desktopMode = !desktopMode
+                        onDesktopModeChange(desktopMode)
+                        webView?.settings?.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else null
+                        webView?.reload()
+                    }
+                )
+                MenuRow(Icons.Default.Key, "პაროლის შევსება", colors, choose { isVaultOpen = true })
+                MenuRow(Icons.Default.Download, "ჩამოტვირთული ფაილები", colors, choose { openDownloads(context) })
+                MenuRow(Icons.Default.Share, "გაზიარება", colors, choose { shareLink(context, address, webView?.title) })
+                MenuRow(Icons.Default.ContentCopy, "ლინკის კოპირება", colors, choose { copyLink(context, address) })
+                MenuRow(Icons.Default.OpenInBrowser, "ბრაუზერში გახსნა", colors, choose { openInBrowser(context, address) })
             }
         }
     }
@@ -261,6 +307,7 @@ fun PwaWebView(
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
                                 isLoading = true
+                                hasPasswordField = false
                                 failed = false
                                 syncNavigationState(view)
                             }
@@ -326,6 +373,10 @@ fun PwaWebView(
                             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         }
                         if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
+                        watchSignInForms(onPageEvent)
+                        setFindListener { active, total, done ->
+                            if (done) findResult = if (total == 0) "0" else "${active + 1}/$total"
+                        }
 
                         loadUrl(url)
                         webView = this
@@ -363,18 +414,54 @@ fun PwaWebView(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(colors.canvas)
-                        .padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .navigationBarsPadding()
+                        .padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Default.WifiOff, contentDescription = null, tint = colors.muted, modifier = Modifier.size(56.dp))
-                    Text("გვერდი ვერ გაიხსნა", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text)
-                    Text("შეამოწმეთ ინტერნეტი და სცადეთ თავიდან.", fontSize = 14.sp, color = colors.muted)
-                    Button(
-                        onClick = { webView?.reload() },
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent)
-                    ) { Text("თავიდან ცდა") }
-                    TextButton(onClick = onClose) { Text("აპების სიაში დაბრუნება", color = colors.accent) }
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.WifiOff, contentDescription = null, tint = colors.muted, modifier = Modifier.size(56.dp))
+                        Text("გვერდი ვერ გაიხსნა", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                        Text("შეამოწმეთ კავშირი და სცადეთ თავიდან.", fontSize = 14.sp, color = colors.muted)
+                    }
+                    FilledChoice("თავიდან ცდა", colors) { webView?.reload() }
+                    OutlinedChoice("აპების სიაში დაბრუნება", colors, onClick = onClose)
+                }
+            }
+
+            findQuery?.let { query ->
+                Surface(color = colors.card, shadowElevation = 6.dp, modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        OutlinedTextField(
+                            value = query,
+                            onValueChange = {
+                                findQuery = it
+                                findResult = ""
+                                webView?.findAllAsync(it)
+                            },
+                            placeholder = { Text("გვერდზე ძიება") },
+                            suffix = { Text(findResult, color = colors.muted) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).padding(vertical = 6.dp)
+                        )
+                        IconButton(onClick = { webView?.findNext(false) }) {
+                            Icon(Icons.Default.KeyboardArrowUp, contentDescription = "წინა", tint = colors.text)
+                        }
+                        IconButton(onClick = { webView?.findNext(true) }) {
+                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = "შემდეგი", tint = colors.text)
+                        }
+                        IconButton(onClick = {
+                            findQuery = null
+                            findResult = ""
+                            webView?.clearMatches()
+                        }) {
+                            Icon(Icons.Default.Close, contentDescription = "ძიების დახურვა", tint = colors.text)
+                        }
+                    }
                 }
             }
 
@@ -489,38 +576,49 @@ fun PwaWebView(
                         DockButton(Icons.Default.MoreVert, "მეტი", contentColor) {
                             if (isControlsDimmed) isControlsDimmed = false else isMenuOpen = true
                         }
+                        if (hasPasswordField) {
+                            DockButton(Icons.Default.Key, "პაროლის შევსება", colors.accent) {
+                                if (isControlsDimmed) isControlsDimmed = false else isVaultOpen = true
+                            }
+                        }
+                        Surface(shape = CircleShape, color = colors.canvas, modifier = Modifier.size(42.dp).testTag("webview_close_button")) {
+                            DockButton(Icons.Default.Close, "PWA დახურვა", contentColor) {
+                                if (isControlsDimmed) isControlsDimmed = false else onClose()
+                            }
+                        }
                     }
                 }
 
-                // Right Close Button (same 48.dp height/size)
-                Surface(
-                    shape = CircleShape,
-                    color = containerColor,
-                    contentColor = contentColor,
-                    border = borderStroke,
-                    shadowElevation = if (isControlsDimmed) 1.dp else 6.dp,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("webview_close_button")
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .clickable {
-                                if (isControlsDimmed) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    isControlsDimmed = false
-                                } else {
-                                    onClose()
-                                }
-                            }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "PWA დახურვა"
-                        )
+            }
+        }
+    }
+
+    // Below the page, not a dialog, so signing in carries on while the question waits
+    offer?.let { entry ->
+        Box(modifier = Modifier.fillMaxSize().navigationBarsPadding().imePadding(), contentAlignment = Alignment.BottomCenter) {
+            Surface(
+                color = colors.card,
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                shadowElevation = 12.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("შევინახო პაროლი?", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                    Text(listOf(entry.site, entry.login).filter { it.isNotBlank() }.joinToString(" · "), fontSize = 13.sp, color = colors.muted)
+                    FilledChoice("შენახვა", colors) {
+                        vaultViewModel.saveAfterUnlock(entry)
+                        offer = null
+                        savingLogin = true
+                        isVaultOpen = true
                     }
+                    OutlinedChoice("ახლა არა", colors) { offer = null }
+                    TextButton(
+                        onClick = {
+                            neverSave.add(entry.site)
+                            offer = null
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("ამ საიტზე აღარ შემომთავაზო", color = colors.muted) }
                 }
             }
         }
@@ -579,6 +677,23 @@ private fun fillLogin(view: WebView, entry: VaultEntry) {
     view.evaluateJavascript(script) { result ->
         if (result != "true") {
             Toast.makeText(view.context, "შესასვლელი ველები ვერ მოიძებნა", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+private fun openDownloads(context: Context) {
+    runCatching { context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)) }
+        .onFailure { Toast.makeText(context, "ჩამოტვირთვები ვერ გაიხსნა", Toast.LENGTH_SHORT).show() }
+}
+
+@Composable
+private fun MenuRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, colors: LauncherColors, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = Color.Transparent, modifier = Modifier.fillMaxWidth().testTag("action_$label")) {
+        Row(modifier = Modifier.heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = colors.text)
+            Spacer(Modifier.width(14.dp))
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text, modifier = Modifier.weight(1f))
+            Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = colors.muted)
         }
     }
 }

@@ -82,6 +82,7 @@ fun VaultScreen(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
 
     val close = {
+        viewModel.dropPending()
         viewModel.lock()
         onClose()
     }
@@ -371,12 +372,13 @@ private fun EntryPage(entry: VaultEntry, colors: LauncherColors, onEdit: () -> U
         Text("წაშლა", color = MaterialTheme.colorScheme.error)
     }
     if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("წავშალოთ ეს პაროლი?") },
-            text = { Text("დაბრუნება ვეღარ მოხერხდება.") },
-            confirmButton = { Button(onClick = onDelete) { Text("წაშლა") } },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("დატოვება") } }
+        LauncherDialog(
+            title = "წავშალოთ ეს პაროლი?",
+            text = "დაბრუნება ვეღარ მოხერხდება.",
+            colors = colors,
+            primary = DialogChoice("წაშლა", onDelete),
+            onDismiss = { confirming = false },
+            DialogChoice("დატოვება") { confirming = false }
         )
     }
 }

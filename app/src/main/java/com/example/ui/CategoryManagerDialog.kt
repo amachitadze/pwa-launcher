@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -16,424 +17,160 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.AppCategory
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The category page: add, rename, delete and drag into order. */
 @Composable
-fun CategoryManagerBottomSheet(
-    isDarkTheme: Boolean,
+fun CategoriesScreen(
+    colors: LauncherColors,
     categories: List<AppCategory>,
-    newCategoryName: String,
-    onNewCategoryNameChange: (String) -> Unit,
-    onAddCategory: () -> Unit,
-    editingCategoryItem: AppCategory?,
-    editCategoryNameInput: String,
-    onStartEditCategory: (AppCategory) -> Unit,
-    onEditCategoryNameChange: (String) -> Unit,
-    onSaveEditCategory: (AppCategory) -> Unit,
-    onCancelEditCategory: () -> Unit,
-    onDeleteCategory: (AppCategory) -> Unit,
-    onMoveCategory: (Int, Int) -> Unit,
-    onDismiss: () -> Unit
+    detailOf: (AppCategory) -> String,
+    onAdd: (String) -> Unit,
+    onRename: (AppCategory, String) -> Unit,
+    onDelete: (AppCategory) -> Unit,
+    onMove: (Int, Int) -> Unit,
+    onClose: () -> Unit
 ) {
-    val sheetBg = if (isDarkTheme) Color(0xFF1E293B) else Color.White
-    val fieldBg = if (isDarkTheme) Color(0xFF0F172A) else Color(0xFFF8FAFC)
-    val textPrimary = if (isDarkTheme) Color.White else Color(0xFF0F172A)
-    val textSecondary = if (isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B)
-    val borderColor = if (isDarkTheme) Color(0xFF334155) else Color(0xFFE2E8F0)
-    val accentColor = if (isDarkTheme) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    BackHandler(onBack = onClose)
+    var newName by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var editName by remember { mutableStateOf("") }
+    var dragged by remember { mutableStateOf<Int?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    val latest by rememberUpdatedState(categories)
+    val rowHeight = with(LocalDensity.current) { 72.dp.toPx() }
+    val add = {
+        if (newName.isNotBlank()) {
+            onAdd(newName)
+            newName = ""
+        }
+    }
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedTextColor = colors.text,
+        unfocusedTextColor = colors.text,
+        focusedBorderColor = colors.accent,
+        unfocusedBorderColor = colors.line
+    )
 
-    val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val rowHeightPx = with(density) { 64.dp.toPx() }
-
-    var draggedCategoryId by remember { mutableStateOf<Int?>(null) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-
-    val latestCategories by rememberUpdatedState(categories)
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = sheetBg,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        dragHandle = { BottomSheetDefaults.DragHandle() }
-    ) {
+    Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = accentColor.copy(alpha = 0.15f),
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Category,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column {
-                        Text(
-                            text = "კატეგორიების მართვა",
-                            style = TextStyle(
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textPrimary
-                            )
-                        )
-                        Text(
-                            text = "დაამატეთ, შეცვალეთ ან გადაალაგეთ თანმიმდევრობა",
-                            style = TextStyle(
-                                fontSize = 11.sp,
-                                color = textSecondary
-                            )
-                        )
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose, modifier = Modifier.testTag("category_done_button")) {
+                    Icon(Icons.Default.ArrowBack, contentDescription = "უკან", tint = colors.text)
                 }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "დახურვა", tint = textSecondary)
-                }
+                Spacer(Modifier.width(8.dp))
+                Text("კატეგორიები", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text)
             }
-
-            // Full-width Input Field for new category
             OutlinedTextField(
-                value = newCategoryName,
-                onValueChange = onNewCategoryNameChange,
-                placeholder = {
-                    Text(
-                        "შეიყვანეთ ახალი კატეგორია...",
-                        color = textSecondary,
-                        fontSize = 14.sp
-                    )
-                },
+                value = newName,
+                onValueChange = { newName = it },
+                label = { Text("ახალი კატეგორია") },
+                placeholder = { Text("მაგ: სწავლა", color = colors.muted) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(
-                    onDone = { if (newCategoryName.isNotBlank()) onAddCategory() }
-                ),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("category_new_input"),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = textPrimary,
-                    unfocusedTextColor = textPrimary,
-                    focusedBorderColor = accentColor,
-                    unfocusedBorderColor = borderColor,
-                    focusedContainerColor = fieldBg,
-                    unfocusedContainerColor = fieldBg
-                )
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                shape = RoundedCornerShape(14.dp),
+                colors = fieldColors,
+                modifier = Modifier.fillMaxWidth().testTag("category_new_input")
             )
-
-            // Add button side-by-side with Done button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            FilledChoice("დამატება", colors, enabled = newName.isNotBlank(), onClick = add)
+            Column(
+                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onAddCategory()
-                    },
-                    enabled = newCategoryName.isNotBlank(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("category_add_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "დამატება",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onDismiss,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, borderColor),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = textPrimary),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("category_done_button")
-                ) {
-                    Text(
-                        text = "დასრულება",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
-                    )
-                }
-            }
-
-            HorizontalDivider(color = borderColor)
-
-            // Categories List Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "კატეგორიების სია და რიგითობა:",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = textSecondary
-                )
-                if (categories.isNotEmpty()) {
-                    Text(
-                        text = "${categories.size} კატეგორია",
-                        fontSize = 11.sp,
-                        color = textSecondary
-                    )
-                }
-            }
-
-            // Categories list with both Drag-to-Reorder handle AND Up/Down precision buttons
-            if (categories.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 20.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "კატეგორიები ჯერ არ არის შექმნილი.\nდაამატეთ ახალი კატეგორია ზემოთ.",
-                        fontSize = 13.sp,
-                        color = textSecondary,
-                        lineHeight = 19.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    categories.forEachIndexed { index, cat ->
-                        val isDragging = draggedCategoryId == cat.id
+                categories.forEach { category ->
+                    key(category.id) {
+                        val isDragged = dragged == category.id
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isDragging) accentColor.copy(alpha = 0.12f) else fieldBg,
-                            border = BorderStroke(
-                                if (isDragging) 1.5.dp else 1.dp,
-                                if (isDragging) accentColor else borderColor
-                            ),
-                            shadowElevation = if (isDragging) 6.dp else 0.dp,
+                            color = colors.card,
+                            shape = RoundedCornerShape(16.dp),
+                            border = if (isDragged) BorderStroke(2.dp, colors.accent) else null,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .zIndex(if (isDragging) 10f else 0f)
-                                .graphicsLayer {
-                                    translationY = if (isDragging) dragOffsetY else 0f
-                                }
+                                .zIndex(if (isDragged) 1f else 0f)
+                                .graphicsLayer { translationY = if (isDragged) dragY else 0f }
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 56.dp)
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.heightIn(min = 64.dp).padding(end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Drag handle (vertical drag) + Up/Down precision arrows
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .pointerInput(category.id) {
+                                            detectVerticalDragGestures(
+                                                onDragStart = {
+                                                    dragged = category.id
+                                                    dragY = 0f
+                                                },
+                                                onDragEnd = { dragged = null },
+                                                onDragCancel = { dragged = null }
+                                            ) { change, amount ->
+                                                change.consume()
+                                                dragY += amount
+                                                val index = latest.indexOfFirst { it.id == category.id }
+                                                if (dragY > rowHeight * 0.65f && index in 0 until latest.lastIndex) {
+                                                    onMove(index, index + 1)
+                                                    dragY -= rowHeight
+                                                } else if (dragY < -rowHeight * 0.65f && index > 0) {
+                                                    onMove(index, index - 1)
+                                                    dragY += rowHeight
+                                                }
+                                            }
+                                        }
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .pointerInput(cat.id) {
-                                                detectVerticalDragGestures(
-                                                    onDragStart = {
-                                                        draggedCategoryId = cat.id
-                                                        dragOffsetY = 0f
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    },
-                                                    onVerticalDrag = { change, dragAmount ->
-                                                        change.consume()
-                                                        dragOffsetY += dragAmount
-                                                        val currentIdx = latestCategories.indexOfFirst { it.id == cat.id }
-                                                        if (currentIdx != -1) {
-                                                            if (dragOffsetY > rowHeightPx * 0.65f && currentIdx < latestCategories.lastIndex) {
-                                                                onMoveCategory(currentIdx, currentIdx + 1)
-                                                                dragOffsetY -= rowHeightPx
-                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            } else if (dragOffsetY < -rowHeightPx * 0.65f && currentIdx > 0) {
-                                                                onMoveCategory(currentIdx, currentIdx - 1)
-                                                                dragOffsetY += rowHeightPx
-                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            }
-                                                        }
-                                                    },
-                                                    onDragEnd = {
-                                                        draggedCategoryId = null
-                                                        dragOffsetY = 0f
-                                                    },
-                                                    onDragCancel = {
-                                                        draggedCategoryId = null
-                                                        dragOffsetY = 0f
-                                                    }
-                                                )
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DragHandle,
-                                            contentDescription = "ხელის მოკიდება და გადატანა",
-                                            tint = if (isDragging) accentColor else textSecondary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-
-                                    IconButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onMoveCategory(index, index - 1)
-                                        },
-                                        enabled = index > 0,
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.KeyboardArrowUp,
-                                            contentDescription = "ზემოთ ატანა",
-                                            tint = if (index > 0) textPrimary else textSecondary.copy(alpha = 0.3f),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-
-                                    IconButton(
-                                        onClick = {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onMoveCategory(index, index + 1)
-                                        },
-                                        enabled = index < categories.size - 1,
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.KeyboardArrowDown,
-                                            contentDescription = "ქვემოთ ჩამოტანა",
-                                            tint = if (index < categories.size - 1) textPrimary else textSecondary.copy(alpha = 0.3f),
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
+                                    Icon(Icons.Default.DragIndicator, contentDescription = "გადატანა", tint = colors.muted)
                                 }
-
-                                // Category Name / Inline Edit
-                                if (editingCategoryItem?.id == cat.id) {
+                                if (editing == category.id) {
                                     OutlinedTextField(
-                                        value = editCategoryNameInput,
-                                        onValueChange = onEditCategoryNameChange,
+                                        value = editName,
+                                        onValueChange = { editName = it },
                                         singleLine = true,
-                                        modifier = Modifier.weight(1f),
-                                        textStyle = TextStyle(fontSize = 13.sp),
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = textPrimary,
-                                            unfocusedTextColor = textPrimary,
-                                            focusedBorderColor = accentColor,
-                                            unfocusedBorderColor = borderColor
-                                        )
+                                        colors = fieldColors,
+                                        modifier = Modifier.weight(1f).padding(vertical = 4.dp)
                                     )
-                                    IconButton(
-                                        onClick = { onSaveEditCategory(cat) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Check,
-                                            contentDescription = "შენახვა",
-                                            tint = Color(0xFF16A34A),
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    IconButton(onClick = {
+                                        if (editName.isNotBlank()) onRename(category, editName)
+                                        editing = null
+                                    }) {
+                                        Icon(Icons.Default.Check, contentDescription = "შენახვა", tint = colors.accent)
                                     }
-                                    IconButton(
-                                        onClick = onCancelEditCategory,
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "გაუქმება",
-                                            tint = Color(0xFFEF4444),
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    IconButton(onClick = { editing = null }) {
+                                        Icon(Icons.Default.Close, contentDescription = "გაუქმება", tint = colors.muted)
                                     }
                                 } else {
-                                    Text(
-                                        text = cat.name,
-                                        style = TextStyle(
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = textPrimary
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    IconButton(
-                                        onClick = { onStartEditCategory(cat) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Edit,
-                                            contentDescription = "რედაქტირება",
-                                            tint = textSecondary,
-                                            modifier = Modifier.size(17.dp)
-                                        )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(category.name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                                        Text(detailOf(category), fontSize = 12.sp, color = colors.muted)
                                     }
-                                    IconButton(
-                                        onClick = { onDeleteCategory(cat) },
-                                        modifier = Modifier.size(34.dp)
-                                    ) {
+                                    IconButton(onClick = {
+                                        editing = category.id
+                                        editName = category.name
+                                    }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "${category.name}: რედაქტირება", tint = colors.text)
+                                    }
+                                    IconButton(onClick = { onDelete(category) }) {
                                         Icon(
                                             Icons.Default.Delete,
-                                            contentDescription = "წაშლა",
-                                            tint = Color(0xFFEF4444),
-                                            modifier = Modifier.size(17.dp)
+                                            contentDescription = "${category.name}: წაშლა",
+                                            tint = Color(0xFFC4302B)
                                         )
                                     }
                                 }
