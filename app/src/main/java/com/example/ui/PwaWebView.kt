@@ -9,6 +9,8 @@ import com.example.data.hostOf
 import com.example.data.VaultEntry
 import com.example.data.mayFill
 import org.json.JSONObject
+import org.json.JSONArray
+import androidx.compose.material.icons.filled.Save
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.material.icons.filled.Key
 import android.annotation.SuppressLint
@@ -116,20 +118,55 @@ fun PwaWebView(
     // In memory only: what was just filled or already asked about is not offered again
     val seen = remember { mutableSetOf<Triple<String, String, String>>() }
     val typedLogins = remember { mutableMapOf<String, String>() }
+    // Typed but not seen being submitted: offered once the page moves on
+    var candidate by remember { mutableStateOf<VaultEntry?>(null) }
+    fun propose(entry: VaultEntry) {
+        candidate = null
+        if (!neverSave.contains(entry.site) && seen.add(Triple(hostOf(entry.site), entry.login, entry.password))) {
+            offer = entry
+        }
+    }
     val onPageEvent: (PageEvent) -> Unit = { event ->
         when (event) {
             is PageEvent.Form -> hasPasswordField = event.present
             is PageEvent.Login -> typedLogins[event.host] = event.login
             is PageEvent.Credentials -> {
                 val login = event.login.ifBlank { typedLogins[event.host].orEmpty() }
-                val key = Triple(hostOf(event.host), login, event.password)
-                if (!neverSave.contains(event.host) && seen.add(key)) {
-                    offer = VaultEntry(site = event.host, login = login, password = event.password)
-                }
+                val entry = VaultEntry(site = event.host, login = login, password = event.password)
+                if (event.submitted) propose(entry) else candidate = entry
             }
         }
     }
     var desktopMode by remember(url) { mutableStateOf(startInDesktopMode) }
+
+    fun syncNavigationState(view: WebView?) {
+        canGoBack = view?.canGoBack() == true
+        canGoForward = view?.canGoForward() == true
+        view?.url?.takeIf { it.isNotBlank() }?.let {
+            if (it != currentPageUrl) candidate?.let(::propose)
+            currentPageUrl = it
+        }
+    }
+
+    /** The fallback when the page gave no sign of signing in: take what the fields hold now. */
+    fun saveByHand(view: WebView) {
+        val pageUrl = view.url ?: return
+        val host = Uri.parse(pageUrl).host
+        if (!pageUrl.startsWith("https://") || host == null) {
+            Toast.makeText(context, "პაროლი მხოლოდ HTTPS საიტიდან ინახება", Toast.LENGTH_SHORT).show()
+            return
+        }
+        view.evaluateJavascript(READ_FIELDS_SCRIPT) { result ->
+            val fields = runCatching { JSONArray("[$result]").getString(0) }.getOrDefault("")
+            if (!fields.contains('\u0000')) {
+                Toast.makeText(context, "ჯერ შეიყვანეთ პაროლი გვერდზე", Toast.LENGTH_SHORT).show()
+                return@evaluateJavascript
+            }
+            val login = fields.substringBefore('\u0000').ifBlank { typedLogins[host].orEmpty() }
+            // Asked for by hand, so earlier answers do not silence it
+            offer = VaultEntry(site = host, login = login, password = fields.substringAfter('\u0000'))
+        }
+    }
 
     // A page's file input opens the system picker; the page must always get an answer
     var fileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
@@ -143,12 +180,6 @@ fun PwaWebView(
         animationSpec = tween(durationMillis = 220),
         label = "webview_controls_alpha"
     )
-
-    fun syncNavigationState(view: WebView?) {
-        canGoBack = view?.canGoBack() == true
-        canGoForward = view?.canGoForward() == true
-        view?.url?.takeIf { it.isNotBlank() }?.let { currentPageUrl = it }
-    }
 
     // System Back Press handling
     BackHandler {
@@ -220,6 +251,7 @@ fun PwaWebView(
                     }
                 )
                 MenuRow(Icons.Default.Key, "პაროლის შევსება", colors, choose { isVaultOpen = true })
+                MenuRow(Icons.Default.Save, "შევსებული პაროლის შენახვა", colors, choose { webView?.let(::saveByHand) })
                 MenuRow(Icons.Default.Download, "ჩამოტვირთული ფაილები", colors, choose { openDownloads(context) })
                 MenuRow(Icons.Default.Share, "გაზიარება", colors, choose { shareLink(context, address, webView?.title) })
                 MenuRow(Icons.Default.ContentCopy, "ლინკის კოპირება", colors, choose { copyLink(context, address) })
