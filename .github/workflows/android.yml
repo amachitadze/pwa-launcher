@@ -33,6 +33,10 @@ jobs:
         if: github.event_name == 'pull_request'
         run: gradle :app:assembleDebug
 
+      - name: Test the password vault
+        if: github.event_name == 'pull_request'
+        run: gradle :app:testDebugUnitTest --tests com.example.VaultTest
+
       - name: Restore signing key
         if: github.event_name != 'pull_request'
         env:

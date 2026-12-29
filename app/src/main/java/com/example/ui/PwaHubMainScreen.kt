@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.SharedLinkPayload
 import com.example.data.AppCategory
 import com.example.data.AppsLayout
@@ -74,6 +75,8 @@ fun PwaHubMainScreen(
     val layouts by viewModel.layouts.collectAsStateWithLifecycle()
     val update by viewModel.update.collectAsStateWithLifecycle()
     var showCategorySheet by remember { mutableStateOf(false) }
+    var showVault by remember { mutableStateOf(false) }
+    val vaultViewModel: VaultViewModel = viewModel()
     var showLayoutSheet by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
 
@@ -633,9 +636,17 @@ fun PwaHubMainScreen(
                 showCategorySheet = false
                 showCategoryManageDialog = true
             },
+            onPasswords = {
+                showCategorySheet = false
+                showVault = true
+            },
             onDismiss = { showCategorySheet = false },
             colors = colors
         )
+    }
+
+    if (showVault) {
+        VaultScreen(viewModel = vaultViewModel, colors = colors, onClose = { showVault = false })
     }
 
     if (showLayoutSheet) {

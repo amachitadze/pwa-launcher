@@ -1,5 +1,10 @@
 package com.example.ui
 
+import com.example.data.VaultEntry
+import com.example.data.mayFill
+import org.json.JSONObject
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.material.icons.filled.Key
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
@@ -94,6 +99,8 @@ fun PwaWebView(
 
     var failed by remember(url) { mutableStateOf(false) }
     var isMenuOpen by remember { mutableStateOf(false) }
+    var isVaultOpen by remember { mutableStateOf(false) }
+    val vaultViewModel: VaultViewModel = viewModel()
     var desktopMode by remember(url) { mutableStateOf(startInDesktopMode) }
 
     // A page's file input opens the system picker; the page must always get an answer
@@ -124,6 +131,16 @@ fun PwaWebView(
         }
     }
 
+    if (isVaultOpen) {
+        VaultScreen(
+            viewModel = vaultViewModel,
+            colors = colors,
+            onClose = { isVaultOpen = false },
+            pageUrl = webView?.url ?: currentPageUrl,
+            onFill = { entry -> webView?.let { fillLogin(it, entry) } }
+        )
+    }
+
     if (isMenuOpen) {
         ModalBottomSheet(onDismissRequest = { isMenuOpen = false }, containerColor = colors.card) {
             Column(
@@ -144,6 +161,10 @@ fun PwaWebView(
                     webView?.settings?.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else null
                     webView?.reload()
                     isMenuOpen = false
+                }
+                ActionRow(Icons.Default.Key, "პაროლის შევსება", colors.text) {
+                    isMenuOpen = false
+                    isVaultOpen = true
                 }
                 ActionRow(Icons.Default.Share, "გაზიარება", colors.text) {
                     isMenuOpen = false
@@ -528,6 +549,40 @@ private fun DockButton(
 }
 
 /** tel:, mailto:, intent: and the like belong to other apps. */
+/**
+ * Types a saved login into the page's sign-in form. The address is checked here and again inside
+ * the page, so a navigation in between cannot receive the password.
+ */
+private fun fillLogin(view: WebView, entry: VaultEntry) {
+    val pageUrl = view.url ?: return
+    if (!mayFill(entry.site, pageUrl)) return
+    val host = Uri.parse(pageUrl).host ?: return
+    val script = """
+        (function (host, login, password) {
+          if (location.protocol !== 'https:' || location.hostname !== host) return false;
+          var inputs = Array.prototype.filter.call(document.querySelectorAll('input'), function (i) {
+            return !i.disabled && i.offsetParent !== null;
+          });
+          function set(input, value) {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          var secret = inputs.filter(function (i) { return i.type === 'password'; })[0];
+          var before = secret ? inputs.slice(0, inputs.indexOf(secret)) : inputs;
+          var name = before.filter(function (i) { return /^(text|email|tel)$/.test(i.type); }).pop();
+          if (name && login) set(name, login);
+          if (secret) set(secret, password);
+          return !!(secret || name);
+        })(${JSONObject.quote(host.lowercase())}, ${JSONObject.quote(entry.login)}, ${JSONObject.quote(entry.password)})
+    """.trimIndent()
+    view.evaluateJavascript(script) { result ->
+        if (result != "true") {
+            Toast.makeText(view.context, "შესასვლელი ველები ვერ მოიძებნა", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
 private fun openExternalLink(context: Context, view: WebView?, uri: Uri) {
     try {
         val intent = if (uri.scheme == "intent") {

@@ -169,6 +169,20 @@ class FirebaseService(context: Context) {
         }
     }
 
+    /** The sealed password vault, exactly as the phone stores it; null when there is none yet. */
+    fun downloadVault(): String? {
+        val request = Request.Builder().url(userDataUrl("/vault")).get().build()
+        return execute(request) { code, body ->
+            requireDatabaseSuccess(code, "ღრუბლიდან საცავის მიღება ვერ მოხერხდა")
+            body.takeIf { it.isNotBlank() && it != "null" }
+        }
+    }
+
+    fun uploadVault(json: String) {
+        val request = Request.Builder().url(userDataUrl("/vault")).put(json.toRequestBody(JSON)).build()
+        execute(request) { code, _ -> requireDatabaseSuccess(code, "საცავის ატვირთვა ვერ მოხერხდა") }
+    }
+
     private fun requireConfigured() {
         if (!isConfigured) throw Exception(NOT_CONFIGURED_MESSAGE)
     }
@@ -261,11 +275,11 @@ class FirebaseService(context: Context) {
         }
     }
 
-    private fun userDataUrl(): okhttp3.HttpUrl {
+    private fun userDataUrl(child: String = ""): okhttp3.HttpUrl {
         requireConfigured()
         val uid = userId ?: throw Exception("ავტორიზაცია აუცილებელია სინქრონიზაციისთვის")
         val token = validIdToken()
-        return "$databaseUrl/users/$uid.json".toHttpUrlOrNull()
+        return "$databaseUrl/users/$uid$child.json".toHttpUrlOrNull()
             ?.newBuilder()
             ?.addQueryParameter("auth", token)
             ?.build()
