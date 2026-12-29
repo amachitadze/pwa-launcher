@@ -129,6 +129,52 @@ private fun HeaderButton(icon: ImageVector, label: String, onClick: () -> Unit, 
     }
 }
 
+/** First run: what the app is for and the quickest ways to begin. */
+@Composable
+fun EmptyLauncher(onAddLink: () -> Unit, onQuickAdd: (String) -> Unit, colors: LauncherColors) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(shape = RoundedCornerShape(28.dp), color = colors.card, modifier = Modifier.size(88.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Language, contentDescription = null, tint = colors.accent, modifier = Modifier.size(40.dp))
+            }
+        }
+        Text(
+            "დაამატეთ პირველი აპი",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.text,
+            textAlign = TextAlign.Center
+        )
+        Text(
+            "ჩასვით საიტის ლინკი და გახსენით აპივით.",
+            fontSize = 14.sp,
+            color = colors.muted,
+            textAlign = TextAlign.Center
+        )
+        Button(
+            onClick = onAddLink,
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent)
+        ) {
+            Text("ლინკის ჩასმა", fontWeight = FontWeight.Bold)
+        }
+        Text("სწრაფი დამატება", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("YouTube" to "youtube.com", "Wikipedia" to "wikipedia.org", "Notion" to "notion.so")
+                .forEach { (name, site) ->
+                    AssistChip(onClick = { onQuickAdd(site) }, label = { Text(name) })
+                }
+        }
+    }
+}
+
 /** The bar under the apps: categories on the left, adding on the right. */
 @Composable
 fun HomeBottomBar(

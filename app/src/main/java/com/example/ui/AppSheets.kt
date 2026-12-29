@@ -1,0 +1,372 @@
+package com.example.ui
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.AppCategory
+import com.example.data.PwaApp
+import com.example.data.PwaMetadataFetcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+
+private const val NO_CATEGORY = "ზოგადი"
+
+private val CARD_SIZES = listOf("1x1" to "პატარა", "2x1" to "განიერი", "1x2" to "მაღალი", "2x2" to "დიდი")
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LauncherSheet(
+    title: String,
+    onDismiss: () -> Unit,
+    colors: LauncherColors,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.card
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String, colors: LauncherColors) {
+    Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.muted)
+}
+
+@Composable
+private fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { (value, label) ->
+            FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(label) })
+        }
+    }
+}
+
+private fun categoryOptions(categories: List<AppCategory>, current: String) =
+    (listOf(NO_CATEGORY) + categories.map { it.name } + current).distinct().map { it to it }
+
+@Composable
+private fun TextInput(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    colors: LauncherColors,
+    hint: String = "",
+    type: KeyboardType = KeyboardType.Text
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        placeholder = { Text(hint, color = colors.muted) },
+        singleLine = true,
+        shape = RoundedCornerShape(14.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = type),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = colors.text,
+            unfocusedTextColor = colors.text,
+            focusedBorderColor = colors.accent,
+            unfocusedBorderColor = colors.line,
+            focusedLabelColor = colors.accent,
+            unfocusedLabelColor = colors.muted
+        ),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun IconPreview(iconBase64: String?, title: String, size: Int, colors: LauncherColors) {
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape((size * 0.3f).dp))
+            .background(colors.accent),
+        contentAlignment = Alignment.Center
+    ) {
+        PwaCustomIcon(iconBase64 = iconBase64, title = title, onColor = colors.onAccent)
+    }
+}
+
+@Composable
+private fun ConfirmButton(text: String, enabled: Boolean, busy: Boolean, colors: LauncherColors, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
+        modifier = Modifier.fillMaxWidth().height(52.dp)
+    ) {
+        if (busy) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = colors.accent)
+        } else {
+            Text(text, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+/** Adding a site: shows what was found at the link before it is saved. */
+@Composable
+fun AddAppSheet(
+    isAdding: Boolean,
+    url: String,
+    onUrlChange: (String) -> Unit,
+    title: String,
+    onTitleChange: (String) -> Unit,
+    categories: List<AppCategory>,
+    category: String,
+    onCategoryChange: (String) -> Unit,
+    cardSize: String,
+    onCardSizeChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+    colors: LauncherColors
+) {
+    var preview by remember { mutableStateOf<PwaMetadataFetcher.Metadata?>(null) }
+    var searching by remember { mutableStateOf(false) }
+
+    LaunchedEffect(url) {
+        preview = null
+        searching = false
+        val address = url.trim()
+        if (address.length < 4 || !address.contains('.') || address.contains(' ')) return@LaunchedEffect
+        delay(700) // wait until typing pauses
+        searching = true
+        val full = if (address.startsWith("http://") || address.startsWith("https://")) address else "https://$address"
+        preview = runCatching { PwaMetadataFetcher.fetchMetadata(full) }.getOrNull()
+        searching = false
+    }
+
+    LauncherSheet("ახალი აპი", onDismiss, colors) {
+        TextInput("ლინკი", url, onUrlChange, colors, "მაგ: notion.so", KeyboardType.Uri)
+        if (searching) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
+        preview?.let { found ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                IconPreview(found.iconBase64, title.ifBlank { found.title }, 48, colors)
+                Text(found.title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text, maxLines = 2)
+            }
+        }
+        TextInput("სახელი", title, onTitleChange, colors, "არასავალდებულო")
+        SectionLabel("კატეგორია", colors)
+        Chips(categoryOptions(categories, category), category, onCategoryChange)
+        SectionLabel("ბარათის ზომა", colors)
+        Chips(CARD_SIZES, cardSize, onCardSizeChange)
+        ConfirmButton("დამატება", !isAdding && url.isNotBlank(), isAdding, colors, onConfirm)
+    }
+}
+
+@Composable
+fun EditAppSheet(
+    app: PwaApp,
+    categories: List<AppCategory>,
+    desktopMode: Boolean,
+    onSave: (PwaApp, desktop: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    colors: LauncherColors
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var title by remember(app.id) { mutableStateOf(app.title) }
+    var url by remember(app.id) { mutableStateOf(app.url) }
+    var category by remember(app.id) { mutableStateOf(app.category) }
+    var cardSize by remember(app.id) { mutableStateOf(app.cardSize) }
+    var favorite by remember(app.id) { mutableStateOf(app.isFavorite) }
+    var icon by remember(app.id) { mutableStateOf(app.iconBase64) }
+    var desktop by remember(app.id) { mutableStateOf(desktopMode) }
+
+    // The system picker hands over one image; no storage permission is involved
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val encoded = withContext(Dispatchers.IO) { encodeIcon(context, uri) }
+                if (encoded != null) {
+                    icon = encoded
+                } else {
+                    Toast.makeText(context, "სურათი ვერ წაიკითხა", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    LauncherSheet("რედაქტირება", onDismiss, colors) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            IconPreview(icon, title, 64, colors)
+            OutlinedButton(onClick = { pickImage.launch("image/*") }) {
+                Text("ხატულის შეცვლა", color = colors.text)
+            }
+        }
+        TextInput("სახელი", title, { title = it }, colors)
+        TextInput("ლინკი", url, { url = it }, colors, type = KeyboardType.Uri)
+        SectionLabel("კატეგორია", colors)
+        Chips(categoryOptions(categories, category), category) { category = it }
+        SectionLabel("ბარათის ზომა", colors)
+        Chips(CARD_SIZES, cardSize) { cardSize = it }
+        SwitchRow("რჩეული", "სიის თავში გამოჩნდება", favorite, colors) { favorite = it }
+        SwitchRow("კომპიუტერის ვერსია", "საიტი დესკტოპის სახით გაიხსნება", desktop, colors) { desktop = it }
+        ConfirmButton("შენახვა", title.isNotBlank() && url.isNotBlank(), false, colors) {
+            onSave(
+                app.copy(
+                    title = title.trim(),
+                    url = url.trim(),
+                    category = category,
+                    cardSize = cardSize,
+                    isFavorite = favorite,
+                    iconBase64 = icon
+                ),
+                desktop
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    colors: LauncherColors,
+    onChange: (Boolean) -> Unit
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+            Text(subtitle, fontSize = 12.sp, color = colors.muted)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+/** A small square PNG, so that a photo does not bloat the database and the cloud copy. */
+private fun encodeIcon(context: Context, uri: Uri): String? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 192) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    val source = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        ?: return null
+    val side = minOf(source.width, source.height)
+    val square = Bitmap.createBitmap(source, (source.width - side) / 2, (source.height - side) / 2, side, side)
+    val output = ByteArrayOutputStream()
+    Bitmap.createScaledBitmap(square, 192, 192, true).compress(Bitmap.CompressFormat.PNG, 100, output)
+    Base64.encodeToString(output.toByteArray(), Base64.DEFAULT)
+}.getOrNull()
+
+/** The menu of one app. */
+@Composable
+fun AppActionsSheet(
+    app: PwaApp,
+    categories: List<AppCategory>,
+    onToggleFavorite: () -> Unit,
+    onChangeSize: (String) -> Unit,
+    onChangeCategory: (String) -> Unit,
+    onEdit: () -> Unit,
+    onReorder: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+    colors: LauncherColors
+) {
+    val context = LocalContext.current
+    LauncherSheet(app.title, onDismiss, colors) {
+        Column {
+            ActionRow(
+                if (app.isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                if (app.isFavorite) "რჩეულებიდან ამოღება" else "რჩეულებში დამატება",
+                colors.text,
+                onToggleFavorite
+            )
+            ActionRow(Icons.Default.Edit, "რედაქტირება", colors.text, onEdit)
+            ActionRow(Icons.Default.OpenWith, "გადალაგება", colors.text, onReorder)
+            ActionRow(Icons.Default.Share, "გაზიარება", colors.text) { shareLink(context, app.url, app.title) }
+            ActionRow(Icons.Default.ContentCopy, "ლინკის კოპირება", colors.text) { copyLink(context, app.url) }
+            ActionRow(Icons.Default.OpenInBrowser, "ბრაუზერში გახსნა", colors.text) { openInBrowser(context, app.url) }
+            ActionRow(Icons.Default.Delete, "წაშლა", MaterialTheme.colorScheme.error, onDelete)
+        }
+        SectionLabel("ბარათის ზომა", colors)
+        Chips(CARD_SIZES, app.cardSize, onChangeSize)
+        SectionLabel("კატეგორია", colors)
+        Chips(categoryOptions(categories, app.category), app.category, onChangeCategory)
+    }
+}
+
+@Composable
+internal fun ActionRow(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    Surface(onClick = onClick, color = Color.Transparent, modifier = Modifier.fillMaxWidth().testTag("action_$label")) {
+        Row(
+            modifier = Modifier.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = color)
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = color)
+        }
+    }
+}
+
+internal fun shareLink(context: Context, url: String, title: String?) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, url)
+        if (!title.isNullOrBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+    }
+    context.startActivity(Intent.createChooser(send, "ლინკის გაზიარება"))
+}
+
+internal fun copyLink(context: Context, url: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    clipboard.setPrimaryClip(ClipData.newPlainText("URL", url))
+    Toast.makeText(context, "ლინკი კოპირებულია", Toast.LENGTH_SHORT).show()
+}
+
+internal fun openInBrowser(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+        .onFailure { Toast.makeText(context, "ბრაუზერი ვერ გაიხსნა", Toast.LENGTH_SHORT).show() }
+}

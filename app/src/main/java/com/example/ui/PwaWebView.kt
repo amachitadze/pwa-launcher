@@ -3,6 +3,31 @@ package com.example.ui
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
+import android.app.Activity
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -45,11 +70,15 @@ import androidx.compose.ui.viewinterop.AndroidView
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun PwaWebView(
     url: String,
     onClose: () -> Unit,
+    startInDesktopMode: Boolean,
+    onDesktopModeChange: (Boolean) -> Unit,
+    colors: LauncherColors,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -62,6 +91,17 @@ fun PwaWebView(
     var canGoForward by remember { mutableStateOf(false) }
     var currentPageUrl by remember(url) { mutableStateOf(url) }
     var isControlsDimmed by remember(url) { mutableStateOf(false) }
+
+    var failed by remember(url) { mutableStateOf(false) }
+    var isMenuOpen by remember { mutableStateOf(false) }
+    var desktopMode by remember(url) { mutableStateOf(startInDesktopMode) }
+
+    // A page's file input opens the system picker; the page must always get an answer
+    var fileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        fileCallback = null
+    }
 
     val dockAlpha by animateFloatAsState(
         targetValue = if (isControlsDimmed) 0.25f else 1f,
@@ -84,6 +124,43 @@ fun PwaWebView(
         }
     }
 
+    if (isMenuOpen) {
+        ModalBottomSheet(onDismissRequest = { isMenuOpen = false }, containerColor = colors.card) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 16.dp)
+            ) {
+                val address = webView?.url?.takeIf { it.isNotBlank() } ?: currentPageUrl
+                ActionRow(
+                    if (desktopMode) Icons.Default.PhoneAndroid else Icons.Default.DesktopWindows,
+                    if (desktopMode) "ტელეფონის ვერსია" else "კომპიუტერის ვერსია",
+                    colors.text
+                ) {
+                    desktopMode = !desktopMode
+                    onDesktopModeChange(desktopMode)
+                    webView?.settings?.userAgentString = if (desktopMode) DESKTOP_USER_AGENT else null
+                    webView?.reload()
+                    isMenuOpen = false
+                }
+                ActionRow(Icons.Default.Share, "გაზიარება", colors.text) {
+                    isMenuOpen = false
+                    shareLink(context, address, webView?.title)
+                }
+                ActionRow(Icons.Default.ContentCopy, "ლინკის კოპირება", colors.text) {
+                    isMenuOpen = false
+                    copyLink(context, address)
+                }
+                ActionRow(Icons.Default.OpenInBrowser, "ბრაუზერში გახსნა", colors.text) {
+                    isMenuOpen = false
+                    openInBrowser(context, address)
+                }
+            }
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
         // Status bar area covered with simple solid white block to prevent web text overlap and allow tap gestures at the top of webview
         Spacer(
@@ -100,7 +177,7 @@ fun PwaWebView(
             val bottomMarginPx = with(density) { 16.dp.toPx() } + navBarBottomPx
             val edgePaddingPx = with(density) { 8.dp.toPx() }
 
-            var dockWidthPx by remember { mutableFloatStateOf(with(density) { 206.dp.toPx() }) }
+            var dockWidthPx by remember { mutableFloatStateOf(with(density) { 254.dp.toPx() }) }
             var dockHeightPx by remember { mutableFloatStateOf(with(density) { 48.dp.toPx() }) }
             var hasUserDragged by remember { mutableStateOf(false) }
 
@@ -163,6 +240,7 @@ fun PwaWebView(
                             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                 super.onPageStarted(view, url, favicon)
                                 isLoading = true
+                                failed = false
                                 syncNavigationState(view)
                             }
 
@@ -177,17 +255,42 @@ fun PwaWebView(
                                 syncNavigationState(view)
                             }
 
-                            @Deprecated("Deprecated in Java", ReplaceWith("false"))
-                            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
-                                if (url != null) {
-                                    view?.loadUrl(url)
-                                }
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val target = request?.url ?: return false
+                                if (target.scheme in listOf("http", "https", "about", "data", "blob")) return false
+                                openExternalLink(ctx, view, target)
                                 return true
+                            }
+
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?
+                            ) {
+                                if (request?.isForMainFrame == true) failed = true
                             }
                         }
 
                         webChromeClient = object : WebChromeClient() {
-                            // For console log forwarding context
+                            override fun onShowFileChooser(
+                                view: WebView?,
+                                callback: ValueCallback<Array<Uri>>?,
+                                params: FileChooserParams?
+                            ): Boolean {
+                                fileCallback?.onReceiveValue(null)
+                                fileCallback = callback
+                                return try {
+                                    filePicker.launch(params!!.createIntent())
+                                    true
+                                } catch (e: Exception) {
+                                    fileCallback = null
+                                    false
+                                }
+                            }
+                        }
+
+                        setDownloadListener { link, userAgent, disposition, mimeType, _ ->
+                            downloadFile(ctx, link, userAgent, disposition, mimeType)
                         }
 
                         settings.apply {
@@ -195,12 +298,13 @@ fun PwaWebView(
                             domStorageEnabled = true
                             databaseEnabled = true
                             cacheMode = WebSettings.LOAD_DEFAULT
-                            allowFileAccess = true
+                            allowFileAccess = false
                             loadWithOverviewMode = true
                             useWideViewPort = true
                             mediaPlaybackRequiresUserGesture = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         }
+                        if (desktopMode) settings.userAgentString = DESKTOP_USER_AGENT
 
                         loadUrl(url)
                         webView = this
@@ -231,6 +335,26 @@ fun PwaWebView(
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                 )
+            }
+
+            if (failed) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.canvas)
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(Icons.Default.WifiOff, contentDescription = null, tint = colors.muted, modifier = Modifier.size(56.dp))
+                    Text("გვერდი ვერ გაიხსნა", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                    Text("შეამოწმეთ ინტერნეტი და სცადეთ თავიდან.", fontSize = 14.sp, color = colors.muted)
+                    Button(
+                        onClick = { webView?.reload() },
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent)
+                    ) { Text("თავიდან ცდა") }
+                    TextButton(onClick = onClose) { Text("აპების სიაში დაბრუნება", color = colors.accent) }
+                }
             }
 
             // Floating Dock: [ < | > | Share ] Oval Pill on the Left + [ X ] Close Circle on the Right
@@ -338,38 +462,11 @@ fun PwaWebView(
                             modifier = Modifier.height(20.dp)
                         )
 
-                        // Share Current Link Button
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable {
-                                    if (isControlsDimmed) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        isControlsDimmed = false
-                                    } else {
-                                        val shareUrl = webView?.url?.takeIf { it.isNotBlank() }
-                                            ?: currentPageUrl.ifBlank { url }
-                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, shareUrl)
-                                            webView?.title?.takeIf { it.isNotBlank() }?.let { pageTitle ->
-                                                putExtra(Intent.EXTRA_SUBJECT, pageTitle)
-                                            }
-                                        }
-                                        context.startActivity(
-                                            Intent.createChooser(shareIntent, "ლინკის გაზიარება")
-                                        )
-                                    }
-                                }
-                                .testTag("webview_share_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Share,
-                                contentDescription = "გაზიარება",
-                                tint = contentColor,
-                                modifier = Modifier.size(19.dp)
-                            )
+                        DockButton(Icons.Default.Refresh, "თავიდან ჩატვირთვა", contentColor) {
+                            if (isControlsDimmed) isControlsDimmed = false else webView?.reload()
+                        }
+                        DockButton(Icons.Default.MoreVert, "მეტი", contentColor) {
+                            if (isControlsDimmed) isControlsDimmed = false else isMenuOpen = true
                         }
                     }
                 }
@@ -409,3 +506,72 @@ fun PwaWebView(
     }
 }
 
+
+private const val DESKTOP_USER_AGENT =
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+
+@Composable
+private fun DockButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+    }
+}
+
+/** tel:, mailto:, intent: and the like belong to other apps. */
+private fun openExternalLink(context: Context, view: WebView?, uri: Uri) {
+    try {
+        val intent = if (uri.scheme == "intent") {
+            Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME).apply {
+                // A web page may only reach what a browser link could reach
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                component = null
+                selector = null
+            }
+        } else {
+            Intent(Intent.ACTION_VIEW, uri)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            val fallback = intent.getStringExtra("browser_fallback_url")
+            if (fallback != null && fallback.startsWith("https://")) view?.loadUrl(fallback) else throw e
+        }
+    } catch (e: Exception) {
+        Toast.makeText(context, "ამ ბმულის გასახსნელი აპი ვერ მოიძებნა", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** Saves into Downloads. Before Android 10 that needs a storage permission, so the browser does it there. */
+private fun downloadFile(context: Context, link: String, userAgent: String, disposition: String, mimeType: String) {
+    if (!link.startsWith("http://") && !link.startsWith("https://")) {
+        Toast.makeText(context, "ამ ფაილის ჩამოტვირთვა ბრაუზერში სცადეთ", Toast.LENGTH_LONG).show()
+        return
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        openInBrowser(context, link)
+        return
+    }
+    try {
+        val name = URLUtil.guessFileName(link, disposition, mimeType)
+        val request = DownloadManager.Request(Uri.parse(link))
+            .setMimeType(mimeType)
+            .addRequestHeader("User-Agent", userAgent)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+        CookieManager.getInstance().getCookie(link)?.let { request.addRequestHeader("Cookie", it) }
+        (context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
+        Toast.makeText(context, "იტვირთება: $name", Toast.LENGTH_SHORT).show()
+    } catch (e: Exception) {
+        Toast.makeText(context, "ჩამოტვირთვა ვერ მოხერხდა", Toast.LENGTH_SHORT).show()
+    }
+}

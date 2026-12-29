@@ -197,13 +197,9 @@ fun PwaHubMainScreen(
     var customTitleInput by remember { mutableStateOf("") }
     var addCategoryInput by remember { mutableStateOf("ზოგადი") }
 
-    // Edit App Sheet
     var editingApp by remember { mutableStateOf<PwaApp?>(null) }
-    var editTitle by remember { mutableStateOf("") }
-    var editUrl by remember { mutableStateOf("") }
-    var editCardSize by remember { mutableStateOf("1x1") }
-    var editCategory by remember { mutableStateOf("ზოგადი") }
-    var editIsFavorite by remember { mutableStateOf(false) }
+    var addCardSize by remember { mutableStateOf("1x1") }
+    var categoryToDelete by remember { mutableStateOf<AppCategory?>(null) }
 
     // Manage Categories inputs
     var newCategoryName by remember { mutableStateOf("") }
@@ -243,7 +239,16 @@ fun PwaHubMainScreen(
 
     if (activeAppUrl != null) {
         BackHandler { activeAppUrl = null }
-        PwaWebView(url = activeAppUrl!!, onClose = { activeAppUrl = null })
+        val openUrl = activeAppUrl!!
+        MyApplicationTheme(darkTheme = isDarkTheme) {
+            PwaWebView(
+                url = openUrl,
+                onClose = { activeAppUrl = null },
+                startInDesktopMode = viewModel.isDesktopMode(openUrl),
+                onDesktopModeChange = { viewModel.setDesktopMode(openUrl, it) },
+                colors = LauncherColors.of(isDarkTheme)
+            )
+        }
         return
     }
 
@@ -430,12 +435,13 @@ fun PwaHubMainScreen(
                     .fillMaxWidth()
             ) {
                 if (apps.isEmpty() && !isReorderMode) {
-                    EmptyLauncherHero(
-                        onAddClick = openAddSheet,
-                        textPrimary = textPrimary,
-                        textSecondary = textSecondary,
-                        accentColor = accentColor,
-                        cardSurfaceBg = cardSurfaceBg
+                    EmptyLauncher(
+                        onAddLink = openAddSheet,
+                        onQuickAdd = { site ->
+                            urlInput = site
+                            openAddSheet()
+                        },
+                        colors = colors
                     )
                 } else if (filteredApps.isEmpty()) {
                     Box(
@@ -536,34 +542,33 @@ fun PwaHubMainScreen(
 
     // Bottom-Up Add App Sheet
     if (showAddDialog) {
-        AddAppBottomSheet(
-            isDarkTheme = isDarkTheme,
+        val closeAddSheet = {
+            showAddDialog = false
+            urlInput = ""
+            customTitleInput = ""
+            addCardSize = "1x1"
+        }
+        AddAppSheet(
             isAdding = isAdding,
-            urlInput = urlInput,
+            url = urlInput,
             onUrlChange = { urlInput = it },
-            titleInput = customTitleInput,
+            title = customTitleInput,
             onTitleChange = { customTitleInput = it },
             categories = categories,
-            selectedCategory = addCategoryInput,
+            category = addCategoryInput,
             onCategoryChange = { addCategoryInput = it },
-            onDismiss = {
-                if (!isAdding) {
-                    showAddDialog = false
-                    urlInput = ""
-                    customTitleInput = ""
-                }
-            },
+            cardSize = addCardSize,
+            onCardSizeChange = { addCardSize = it },
+            onDismiss = { if (!isAdding) closeAddSheet() },
             onConfirm = {
                 viewModel.addApp(
                     urlInput = urlInput,
                     customTitle = customTitleInput,
-                    selectedCategory = addCategoryInput
-                ) {
-                    showAddDialog = false
-                    urlInput = ""
-                    customTitleInput = ""
-                }
-            }
+                    selectedCategory = addCategoryInput,
+                    cardSize = addCardSize
+                ) { closeAddSheet() }
+            },
+            colors = colors
         )
     }
 
@@ -600,12 +605,7 @@ fun PwaHubMainScreen(
                 editingCategoryItem = null
                 editCategoryNameInput = ""
             },
-            onDeleteCategory = { cat ->
-                viewModel.deleteCategory(cat)
-                if (selectedCategory == cat.name) {
-                    selectedCategory = "ყველა"
-                }
-            },
+            onDeleteCategory = { cat -> categoryToDelete = cat },
             onMoveCategory = { from, to ->
                 viewModel.moveCategory(from, to)
             },
@@ -613,48 +613,45 @@ fun PwaHubMainScreen(
         )
     }
 
-    // Bottom-Up Edit App Sheet
-    if (editingApp != null) {
-        EditAppBottomSheet(
-            isDarkTheme = isDarkTheme,
-            app = editingApp!!,
+    categoryToDelete?.let { cat ->
+        val count = apps.count { it.category == cat.name }
+        AlertDialog(
+            onDismissRequest = { categoryToDelete = null },
+            title = { Text("წავშალოთ „${cat.name}“?") },
+            text = { Text(if (count == 0) "კატეგორია ცარიელია." else "მასში არსებული $count აპი „ზოგადში“ გადავა.") },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.deleteCategory(cat)
+                    if (selectedCategory == cat.name) selectedCategory = "ყველა"
+                    categoryToDelete = null
+                }) { Text("წაშლა") }
+            },
+            dismissButton = { TextButton(onClick = { categoryToDelete = null }) { Text("დატოვება") } }
+        )
+    }
+
+    editingApp?.let { app ->
+        EditAppSheet(
+            app = app,
             categories = categories,
-            title = editTitle,
-            onTitleChange = { editTitle = it },
-            url = editUrl,
-            onUrlChange = { editUrl = it },
-            cardSize = editCardSize,
-            onCardSizeChange = { editCardSize = it },
-            category = editCategory,
-            onCategoryChange = { editCategory = it },
-            isFavorite = editIsFavorite,
-            onFavoriteChange = { editIsFavorite = it },
-            onDismiss = { editingApp = null },
-            onConfirm = {
-                val orig = editingApp
-                if (orig != null && editTitle.isNotBlank() && editUrl.isNotBlank()) {
-                    viewModel.updateApp(
-                        orig.copy(
-                            title = editTitle.trim(),
-                            url = editUrl.trim(),
-                            cardSize = editCardSize,
-                            category = editCategory,
-                            isFavorite = editIsFavorite
-                        )
-                    )
-                }
+            desktopMode = viewModel.isDesktopMode(app.url),
+            onSave = { updated, desktop ->
+                viewModel.updateApp(updated)
+                viewModel.setDesktopMode(updated.url, desktop)
                 editingApp = null
-            }
+            },
+            onDismiss = { editingApp = null },
+            colors = colors
         )
     }
 
     // Modal Bottom Sheet for App 3-Dot Options
     if (selectedAppForMenu != null) {
         val currentApp = selectedAppForMenu!!
-        PwaAppActionsBottomSheet(
+        AppActionsSheet(
             app = currentApp,
-            allCategories = categories,
-            isDarkTheme = isDarkTheme,
+            categories = categories,
+            colors = colors,
             onDismiss = { selectedAppForMenu = null },
             onToggleFavorite = {
                 viewModel.toggleFavorite(currentApp)
@@ -669,14 +666,12 @@ fun PwaHubMainScreen(
                 selectedAppForMenu = currentApp.copy(category = newCat)
             },
             onEdit = {
-                val appToEdit = currentApp
                 selectedAppForMenu = null
-                editingApp = appToEdit
-                editTitle = appToEdit.title
-                editUrl = appToEdit.url
-                editCardSize = appToEdit.cardSize
-                editCategory = appToEdit.category
-                editIsFavorite = appToEdit.isFavorite
+                editingApp = currentApp
+            },
+            onReorder = {
+                selectedAppForMenu = null
+                isReorderMode = true
             },
             onDelete = {
                 val appToDelete = currentApp
@@ -691,11 +686,6 @@ fun PwaHubMainScreen(
                     if (result == SnackbarResult.ActionPerformed) viewModel.restoreApp(appToDelete)
                 }
             },
-            cardSurfaceBg = cardSurfaceBg,
-            textPrimary = textPrimary,
-            textSecondary = textSecondary,
-            borderColor = borderColor,
-            accentColor = accentColor
         )
     }
 
@@ -762,60 +752,6 @@ fun PwaHubMainScreen(
     }
 }
 
-@Composable
-fun EmptyLauncherHero(
-    onAddClick: () -> Unit,
-    textPrimary: Color,
-    textSecondary: Color,
-    accentColor: Color,
-    cardSurfaceBg: Color
-) {
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = cardSurfaceBg,
-            border = BorderStroke(2.dp, accentColor),
-            modifier = Modifier
-                .size(86.dp)
-                .clickable { onAddClick() }
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "დამატება",
-                    tint = accentColor,
-                    modifier = Modifier.size(38.dp)
-                )
-            }
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text(
-                text = "დაამატეთ თქვენი პირველი აპლიკაცია",
-                style = TextStyle(
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = textPrimary
-                )
-            )
-            Text(
-                text = "შეიყვანეთ ნებისმიერი ვებ-გვერდის ლინკი",
-                style = TextStyle(
-                    fontSize = 13.sp,
-                    color = textSecondary
-                )
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun VibrantBentoCard(
     app: PwaApp,

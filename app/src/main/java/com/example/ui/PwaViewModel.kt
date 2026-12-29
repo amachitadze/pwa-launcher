@@ -149,6 +149,10 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
         checkForUpdate(askedByUser = false)
     }
 
+    fun isDesktopMode(url: String) = prefs.isDesktopMode(url)
+
+    fun setDesktopMode(url: String, desktop: Boolean) = prefs.setDesktopMode(url, desktop)
+
     fun addCategory(name: String) {
         val trimmed = name.trim()
         if (trimmed.isBlank()) return
@@ -215,6 +219,7 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
         urlInput: String,
         customTitle: String = "",
         selectedCategory: String = "ზოგადი",
+        cardSize: String = "1x1",
         onFinished: () -> Unit
     ) {
         val rawUrl = urlInput.trim()
@@ -257,7 +262,7 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
                     iconBase64 = metadata.iconBase64,
                     position = nextPosition,
                     isFavorite = false,
-                    cardSize = "1x1",
+                    cardSize = cardSize,
                     category = if (selectedCategory == "ყველა") "ზოგადი" else selectedCategory
                 )
 
