@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -44,101 +45,6 @@ import com.example.data.AppCategory
 import com.example.data.AppsLayout
 import com.example.ui.theme.MyApplicationTheme
 import com.example.data.PwaApp
-
-// Dynamic Bento theme palette (supports Light & Dark modes)
-data class BentoStyle(
-    val bgGradientLight: List<Color>,
-    val bgGradientDark: List<Color>,
-    val accentLight: Color,
-    val accentDark: Color,
-    val textLight: Color,
-    val textDark: Color,
-    val secondaryLight: Color,
-    val secondaryDark: Color,
-    val iconBgLight: Color,
-    val iconBgDark: Color
-)
-
-val LUXURY_BENTO_THEMES = listOf(
-    // 1. Soft Ice Cloud / Slate
-    BentoStyle(
-        bgGradientLight = listOf(Color(0xFFFFFFFF), Color(0xFFF1F5F9)),
-        bgGradientDark = listOf(Color(0xFF1E293B), Color(0xFF0F172A)),
-        accentLight = Color(0xFF0284C7),
-        accentDark = Color(0xFF38BDF8),
-        textLight = Color(0xFF0F172A),
-        textDark = Color(0xFFF8FAFC),
-        secondaryLight = Color(0xFF64748B),
-        secondaryDark = Color(0xFF94A3B8),
-        iconBgLight = Color(0xFFF8FAFC),
-        iconBgDark = Color(0xFF38BDF8).copy(alpha = 0.15f)
-    ),
-    // 2. Soft Warm Linen / Amber
-    BentoStyle(
-        bgGradientLight = listOf(Color(0xFFFFFFFF), Color(0xFFFFFBEB)),
-        bgGradientDark = listOf(Color(0xFF262017), Color(0xFF17130E)),
-        accentLight = Color(0xFFD97706),
-        accentDark = Color(0xFFFCD34D),
-        textLight = Color(0xFF0F172A),
-        textDark = Color(0xFFF8FAFC),
-        secondaryLight = Color(0xFF64748B),
-        secondaryDark = Color(0xFFD4B895),
-        iconBgLight = Color(0xFFF8FAFC),
-        iconBgDark = Color.White.copy(alpha = 0.15f)
-    ),
-    // 3. Soft Lavender Mist
-    BentoStyle(
-        bgGradientLight = listOf(Color(0xFFFFFFFF), Color(0xFFF5F3FF)),
-        bgGradientDark = listOf(Color(0xFF221C30), Color(0xFF14101E)),
-        accentLight = Color(0xFF7C3AED),
-        accentDark = Color(0xFFC084FC),
-        textLight = Color(0xFF0F172A),
-        textDark = Color(0xFFF8FAFC),
-        secondaryLight = Color(0xFF64748B),
-        secondaryDark = Color(0xFFC4B5FD),
-        iconBgLight = Color(0xFFF8FAFC),
-        iconBgDark = Color.White.copy(alpha = 0.15f)
-    ),
-    // 4. Soft Sage Green
-    BentoStyle(
-        bgGradientLight = listOf(Color(0xFFFFFFFF), Color(0xFFF0FDF4)),
-        bgGradientDark = listOf(Color(0xFF162520), Color(0xFF0D1814)),
-        accentLight = Color(0xFF16A34A),
-        accentDark = Color(0xFF4ADE80),
-        textLight = Color(0xFF0F172A),
-        textDark = Color(0xFFF8FAFC),
-        secondaryLight = Color(0xFF64748B),
-        secondaryDark = Color(0xFFA7F3D0),
-        iconBgLight = Color(0xFFF8FAFC),
-        iconBgDark = Color.White.copy(alpha = 0.15f)
-    ),
-    // 5. Soft Sky Breeze
-    BentoStyle(
-        bgGradientLight = listOf(Color(0xFFFFFFFF), Color(0xFFF0F9FF)),
-        bgGradientDark = listOf(Color(0xFF172433), Color(0xFF0F1823)),
-        accentLight = Color(0xFF0284C7),
-        accentDark = Color(0xFF60A5FA),
-        textLight = Color(0xFF0F172A),
-        textDark = Color(0xFFF8FAFC),
-        secondaryLight = Color(0xFF64748B),
-        secondaryDark = Color(0xFFBAE6FD),
-        iconBgLight = Color(0xFFF8FAFC),
-        iconBgDark = Color.White.copy(alpha = 0.15f)
-    ),
-    // 6. Soft Rose / Peach Pearl
-    BentoStyle(
-        bgGradientLight = listOf(Color(0xFFFFFFFF), Color(0xFFFFF1F2)),
-        bgGradientDark = listOf(Color(0xFF26181E), Color(0xFF180F13)),
-        accentLight = Color(0xFFE11D48),
-        accentDark = Color(0xFFFB7185),
-        textLight = Color(0xFF0F172A),
-        textDark = Color(0xFFF8FAFC),
-        secondaryLight = Color(0xFF64748B),
-        secondaryDark = Color(0xFFFECDD3),
-        iconBgLight = Color(0xFFF8FAFC),
-        iconBgDark = Color.White.copy(alpha = 0.15f)
-    )
-)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -495,7 +401,7 @@ fun PwaHubMainScreen(
                     AppsLayout.BENTO -> VibrantPackedBentoGrid(
                         apps = filteredApps,
                         allCategories = categories,
-                        isDarkTheme = isDarkTheme,
+                        colors = colors,
                         isReorderMode = isReorderMode,
                         onAppClick = openApp,
                         onOpenAppMenu = openMenu,
@@ -752,413 +658,78 @@ fun PwaHubMainScreen(
     }
 }
 
+/** Letter badges get a steady colour of their own, so apps without an icon stay easy to tell apart. */
+fun badgeColor(title: String): Color {
+    val palette = listOf(
+        Color(0xFFC4302B), Color(0xFFB3541E), Color(0xFF1E7F4F), Color(0xFF2F3441),
+        Color(0xFF5A6273), Color(0xFF1D6FA5), Color(0xFF6B46C1)
+    )
+    return palette[(title.hashCode() and Int.MAX_VALUE) % palette.size]
+}
+
+/** A flat card: icon over name. The star marks favourites, the dots open the app's menu. */
 @Composable
-fun VibrantBentoCard(
+fun BentoCard(
     app: PwaApp,
-    theme: BentoStyle,
-    isDarkTheme: Boolean,
+    colors: LauncherColors,
     isReorderMode: Boolean,
     isDropTarget: Boolean,
     onClick: () -> Unit,
     onOpenMenu: () -> Unit
 ) {
-    val bgGradient = if (isDarkTheme) theme.bgGradientDark else theme.bgGradientLight
-    val textColor = if (isDarkTheme) theme.textDark else theme.textLight
-    val secondaryText = if (isDarkTheme) theme.secondaryDark else theme.secondaryLight
-    val iconBg = if (isDarkTheme) theme.iconBgDark else theme.iconBgLight
-    val dropAccent = if (isDarkTheme) theme.accentDark else theme.accentLight
-
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = colors.card,
         border = BorderStroke(
-            width = when {
-                isDropTarget -> 2.5.dp
-                app.isFavorite -> 2.dp
-                else -> 1.dp
-            },
-            color = when {
-                isDropTarget -> dropAccent
-                app.isFavorite -> Color(0xFFF59E0B)
-                isDarkTheme -> Color.White.copy(alpha = 0.12f)
-                else -> Color.Black.copy(alpha = 0.06f)
-            }
+            width = if (isDropTarget || isReorderMode) 2.dp else 1.dp,
+            color = if (isDropTarget || isReorderMode) colors.accent else colors.line
         ),
         modifier = Modifier
             .fillMaxSize()
+            .clip(RoundedCornerShape(22.dp))
             .clickable(enabled = !isReorderMode, onClick = onClick)
             .testTag("app_card_${app.id}")
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Brush.linearGradient(bgGradient))
-                .padding(10.dp)
-        ) {
-            when (app.cardSize) {
-                "2x1" -> {
-                    // Wide Horizontal Bento Card (takes 2 of 3 columns)
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = iconBg,
-                            modifier = Modifier.size(52.dp)
-                        ) {
-                            PwaCustomIcon(
-                                iconBase64 = app.iconBase64,
-                                title = app.title,
-                                onColor = textColor,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = app.title,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = textColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                if (app.isFavorite) {
-                                    Icon(
-                                        imageVector = Icons.Default.Star,
-                                        contentDescription = null,
-                                        tint = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                            if (app.category != "ზოგადი" && app.category != "მთავარი") {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (isDarkTheme) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.05f),
-                                    modifier = Modifier.padding(top = 4.dp)
-                                ) {
-                                    Text(
-                                        text = app.category,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = secondaryText,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (app.isFavorite) {
-                                Icon(
-                                    imageVector = Icons.Default.Star,
-                                    contentDescription = "ფავორიტი",
-                                    tint = Color(0xFFF59E0B),
-                                    modifier = Modifier.size(18.dp).padding(end = 4.dp)
-                                )
-                            }
-                            if (isReorderMode) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .background(
-                                            color = if (isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
-                                            shape = RoundedCornerShape(8.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.DragIndicator,
-                                        contentDescription = "გადათრევა",
-                                        tint = textColor,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            } else {
-                                IconButton(
-                                    onClick = onOpenMenu,
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.MoreVert,
-                                        contentDescription = "პარამეტრები",
-                                        tint = secondaryText,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.align(Alignment.Center).padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(if (app.cardSize == "2x2") 72.dp else 52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(badgeColor(app.title)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    PwaCustomIcon(iconBase64 = app.iconBase64, title = app.title, onColor = Color.White)
                 }
-
-                "2x2" -> {
-                    // Large Showcase Bento Card (takes 2 columns and 230dp height)
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = iconBg,
-                                modifier = Modifier.size(56.dp)
-                            ) {
-                                PwaCustomIcon(
-                                    iconBase64 = app.iconBase64,
-                                    title = app.title,
-                                    onColor = textColor,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (app.category != "ზოგადი" && app.category != "მთავარი") {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = if (isDarkTheme) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.05f),
-                                        modifier = Modifier.padding(end = 4.dp)
-                                    ) {
-                                        Text(
-                                            text = app.category,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = secondaryText,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                }
-                                if (app.isFavorite) {
-                                    Icon(
-                                        imageVector = Icons.Default.Star,
-                                        contentDescription = "ფავორიტი",
-                                        tint = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(18.dp).padding(end = 4.dp)
-                                    )
-                                }
-                                if (isReorderMode) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .background(
-                                                color = if (isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
-                                                shape = RoundedCornerShape(8.dp)
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DragIndicator,
-                                            contentDescription = "გადათრევა",
-                                            tint = textColor,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                } else {
-                                    IconButton(
-                                        onClick = onOpenMenu,
-                                        modifier = Modifier.size(28.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "პარამეტრები",
-                                            tint = secondaryText,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Column(modifier = Modifier.padding(bottom = 4.dp)) {
-                            Text(
-                                text = app.title,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                "1x2" -> {
-                    // Tall Vertical Bento Card (takes 1 column, 230dp height)
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = iconBg,
-                                modifier = Modifier.size(46.dp)
-                            ) {
-                                PwaCustomIcon(
-                                    iconBase64 = app.iconBase64,
-                                    title = app.title,
-                                    onColor = textColor,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (app.isFavorite) {
-                                    Icon(
-                                        imageVector = Icons.Default.Star,
-                                        contentDescription = null,
-                                        tint = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                if (isReorderMode) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .background(
-                                                color = if (isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
-                                                shape = RoundedCornerShape(8.dp)
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DragIndicator,
-                                            contentDescription = "გადათრევა",
-                                            tint = textColor,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else {
-                                    IconButton(
-                                        onClick = onOpenMenu,
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "პარამეტრები",
-                                            tint = secondaryText,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = app.title,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textColor,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (app.category != "ზოგადი" && app.category != "მთავარი") {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (isDarkTheme) Color.White.copy(alpha = 0.15f) else Color.Black.copy(alpha = 0.05f)
-                                ) {
-                                    Text(
-                                        text = app.category,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = secondaryText,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                else -> {
-                    // Standard 1x1 True Square Bento Card (110dp x 110dp)
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = iconBg,
-                                modifier = Modifier.size(42.dp)
-                            ) {
-                                PwaCustomIcon(
-                                    iconBase64 = app.iconBase64,
-                                    title = app.title,
-                                    onColor = textColor,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (app.isFavorite) {
-                                    Icon(
-                                        imageVector = Icons.Default.Star,
-                                        contentDescription = null,
-                                        tint = Color(0xFFF59E0B),
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                                if (isReorderMode) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .background(
-                                                color = if (isDarkTheme) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f),
-                                                shape = RoundedCornerShape(8.dp)
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.DragIndicator,
-                                            contentDescription = "გადათრევა",
-                                            tint = textColor,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                } else {
-                                    IconButton(
-                                        onClick = onOpenMenu,
-                                        modifier = Modifier.size(26.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.MoreVert,
-                                            contentDescription = "პარამეტრები",
-                                            tint = secondaryText,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = app.title,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = textColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                Text(
+                    app.title,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (app.isFavorite) {
+                Icon(
+                    Icons.Default.Star,
+                    contentDescription = "რჩეული",
+                    tint = Color(0xFFF59E0B),
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(14.dp)
+                )
+            }
+            if (!isReorderMode) {
+                IconButton(onClick = onOpenMenu, modifier = Modifier.align(Alignment.TopEnd).size(36.dp)) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = "${app.title}: მენიუ",
+                        tint = colors.muted,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }

@@ -385,10 +385,10 @@ private fun AppBadge(app: PwaApp, size: Int, colors: LauncherColors) {
         modifier = Modifier
             .size(size.dp)
             .clip(RoundedCornerShape((size * 0.3f).dp))
-            .background(colors.accent),
+            .background(badgeColor(app.title)),
         contentAlignment = Alignment.Center
     ) {
-        PwaCustomIcon(iconBase64 = app.iconBase64, title = app.title, onColor = colors.onAccent)
+        PwaCustomIcon(iconBase64 = app.iconBase64, title = app.title, onColor = Color.White)
     }
 }
 

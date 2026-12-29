@@ -25,7 +25,7 @@ import kotlin.math.hypot
 fun VibrantPackedBentoGrid(
     apps: List<PwaApp>,
     allCategories: List<AppCategory>,
-    isDarkTheme: Boolean,
+    colors: LauncherColors,
     isReorderMode: Boolean,
     onAppClick: (PwaApp) -> Unit,
     onOpenAppMenu: (PwaApp) -> Unit,
@@ -128,7 +128,6 @@ fun VibrantPackedBentoGrid(
                 .height(totalGridHeight)
         ) {
             packedItems.forEach { item ->
-                val theme = LUXURY_BENTO_THEMES[item.originalIndex % LUXURY_BENTO_THEMES.size]
                 val itemWidth = (colWidth * item.colSpan) + (spacing * (item.colSpan - 1))
                 val itemHeight = (rowHeight * item.rowSpan) + (spacing * (item.rowSpan - 1))
                 val baseOffsetX = (colWidth + spacing) * item.col
@@ -241,10 +240,9 @@ fun VibrantPackedBentoGrid(
                         }
                         .then(dragModifier)
                 ) {
-                    VibrantBentoCard(
+                    BentoCard(
                         app = item.app,
-                        theme = theme,
-                        isDarkTheme = isDarkTheme,
+                        colors = colors,
                         isReorderMode = isReorderMode,
                         isDropTarget = isHoveredDrop,
                         onClick = { onAppClick(item.app) },

@@ -358,8 +358,8 @@ fun PwaWebView(
             }
 
             // Floating Dock: [ < | > | Share ] Oval Pill on the Left + [ X ] Close Circle on the Right
-            val containerColor = MaterialTheme.colorScheme.primaryContainer
-            val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            val containerColor = colors.card
+            val contentColor = colors.text
             val borderStroke = BorderStroke(1.dp, contentColor.copy(alpha = 0.14f))
 
             Row(
