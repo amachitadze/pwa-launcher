@@ -5,6 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppCategory
 import com.example.data.AppsLayout
+import com.example.data.AppUpdate
+import com.example.data.UpdateChecker
+import androidx.core.content.pm.PackageInfoCompat
 import com.example.data.LauncherPrefs
 import com.example.data.CloudData
 import com.example.data.FirebasePwaApp
@@ -107,6 +110,43 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    private val updateChecker = UpdateChecker()
+    private val _update = MutableStateFlow<AppUpdate?>(null)
+    /** The update to offer right now, if any. */
+    val update = _update.asStateFlow()
+
+    private val _updateStatus = MutableStateFlow<String?>(null)
+    val updateStatus = _updateStatus.asStateFlow()
+
+    /** A check the user did not ask for stays silent when it fails or was postponed. */
+    fun checkForUpdate(askedByUser: Boolean) {
+        viewModelScope.launch {
+            if (askedByUser) _updateStatus.value = "მოწმდება..."
+            try {
+                val found = withContext(Dispatchers.IO) {
+                    val app = getApplication<Application>()
+                    val info = app.packageManager.getPackageInfo(app.packageName, 0)
+                    updateChecker.check(PackageInfoCompat.getLongVersionCode(info))
+                }
+                val postponed = System.currentTimeMillis() < prefs.updatePostponedUntil
+                if (found != null && (askedByUser || found.required || !postponed)) _update.value = found
+                _updateStatus.value = if (found == null) "უახლესი ვერსია გაქვთ" else "ხელმისაწვდომია ${found.versionName}"
+            } catch (e: Exception) {
+                if (askedByUser) _updateStatus.value = "ვერ შემოწმდა. შეამოწმეთ ინტერნეტი"
+            }
+        }
+    }
+
+    fun postponeUpdate() {
+        prefs.updatePostponedUntil = System.currentTimeMillis() + 3 * 24 * 60 * 60 * 1000L
+        _update.value = null
+    }
+
+    // After the fields above, which the check uses
+    init {
+        checkForUpdate(askedByUser = false)
     }
 
     fun addCategory(name: String) {
