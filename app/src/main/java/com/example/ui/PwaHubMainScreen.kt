@@ -166,6 +166,7 @@ fun PwaHubMainScreen(
     val darkChoice by viewModel.darkTheme.collectAsStateWithLifecycle()
     val isDarkTheme = darkChoice ?: isSystemInDarkTheme()
     val layouts by viewModel.layouts.collectAsStateWithLifecycle()
+    val update by viewModel.update.collectAsStateWithLifecycle()
     var showCategorySheet by remember { mutableStateOf(false) }
     var showLayoutSheet by remember { mutableStateOf(false) }
     val snackbarHost = remember { SnackbarHostState() }
@@ -718,6 +719,8 @@ fun PwaHubMainScreen(
             onDismiss = { viewModel.dismissCloudConflict() }
         )
     }
+
+    update?.let { UpdateDialog(it, onLater = { viewModel.postponeUpdate() }) }
 
     if (showCategorySheet) {
         CategorySheet(

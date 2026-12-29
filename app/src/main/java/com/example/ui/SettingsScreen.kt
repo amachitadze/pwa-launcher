@@ -128,7 +128,15 @@ fun SettingsScreen(
                         val version = remember {
                             context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
                         }
-                        Text("ვერსია $version", fontSize = 12.sp, color = colors.muted)
+                        val updateStatus by viewModel.updateStatus.collectAsStateWithLifecycle()
+                        Group(colors) {
+                            NavRow(
+                                Icons.Default.Refresh,
+                                "განახლების შემოწმება",
+                                updateStatus?.let { "ვერსია $version · $it" } ?: "ვერსია $version",
+                                colors
+                            ) { viewModel.checkForUpdate(askedByUser = true) }
+                        }
                     }
                     SettingsPage.SIGN_IN -> SignInPage(viewModel, colors) { go(SettingsPage.RESET) }
                     SettingsPage.RESET -> ResetPage(viewModel, colors)

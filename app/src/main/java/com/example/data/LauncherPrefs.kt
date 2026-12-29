@@ -45,7 +45,13 @@ class LauncherPrefs(context: Context) {
             prefs.edit().apply { if (value == null) remove(DARK_KEY) else putBoolean(DARK_KEY, value) }.apply()
         }
 
+    /** "Later" on the update dialog hides it until this moment. */
+    var updatePostponedUntil: Long
+        get() = prefs.getLong(UPDATE_LATER_KEY, 0L)
+        set(value) = prefs.edit().putLong(UPDATE_LATER_KEY, value).apply()
+
     private companion object {
+        const val UPDATE_LATER_KEY = "update_later_until"
         const val LAYOUT_PREFIX = "layout:"
         const val DARK_KEY = "dark_theme"
     }

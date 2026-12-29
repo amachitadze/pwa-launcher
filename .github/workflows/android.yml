@@ -3,7 +3,7 @@ name: Build APK
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'scripts/**']
+    paths-ignore: ['**.md', 'scripts/**', 'update.json']
   pull_request:
   workflow_dispatch:
 
@@ -83,4 +83,4 @@ jobs:
           VERSION: 1.0.${{ github.run_number }}
         run: |
           gh release create "v$VERSION" "pwa-launcher-$VERSION.apk" \
-            --target "$GITHUB_SHA" --title "PWA Launcher $VERSION" --generate-notes
+            --target "$GITHUB_SHA" --title "PWA Launcher $VERSION" --notes-file RELEASE_NOTES.md
