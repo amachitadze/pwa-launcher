@@ -243,6 +243,7 @@ fun CategorySheet(
     layoutOf: (String) -> AppsLayout,
     onSelect: (String) -> Unit,
     onManage: () -> Unit,
+    onPasswords: () -> Unit,
     onDismiss: () -> Unit,
     colors: LauncherColors
 ) {
@@ -299,6 +300,21 @@ fun CategorySheet(
                             }
                         }
                     }
+                }
+            }
+            Surface(
+                onClick = onPasswords,
+                shape = RoundedCornerShape(16.dp),
+                color = colors.canvas,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.heightIn(min = 56.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = colors.accent)
+                    Spacer(Modifier.width(12.dp))
+                    Text("პაროლები", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text)
                 }
             }
             OutlinedButton(
