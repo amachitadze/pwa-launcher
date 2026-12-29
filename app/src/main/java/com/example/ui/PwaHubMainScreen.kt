@@ -110,19 +110,8 @@ fun PwaHubMainScreen(
     var addCardSize by remember { mutableStateOf("1x1") }
     var categoryToDelete by remember { mutableStateOf<AppCategory?>(null) }
 
-    // Manage Categories inputs
-    var newCategoryName by remember { mutableStateOf("") }
-    var editingCategoryItem by remember { mutableStateOf<AppCategory?>(null) }
-    var editCategoryNameInput by remember { mutableStateOf("") }
-
     LaunchedEffect(isSearchActive) {
-        if (isSearchActive) {
-            try {
-                searchFocusRequester.requestFocus()
-            } catch (e: Exception) {}
-        } else {
-            searchQuery = ""
-        }
+        if (!isSearchActive) searchQuery = ""
     }
 
     val coroutineScope = rememberCoroutineScope()
@@ -199,7 +188,7 @@ fun PwaHubMainScreen(
                     .navigationBarsPadding()
                     .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 4.dp)
             ) {
-                HomeHeader(
+                if (!isSearchActive) HomeHeader(
                     title = if (selectedCategory == "ყველა") "ყველა აპი" else selectedCategory,
                     subtitle = run {
                         val count = if (selectedCategory == "ყველა") apps.size else apps.count { it.category == selectedCategory }
@@ -218,66 +207,17 @@ fun PwaHubMainScreen(
                     colors = colors
                 )
 
-            // Animated Expandable Search Bar
-            AnimatedVisibility(
-                visible = isSearchActive,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = cardSurfaceBg,
-                    border = BorderStroke(1.dp, borderColor),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "ძიება",
-                            tint = accentColor,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            placeholder = { Text("ჩაწერეთ სახელი ან ლინკი...", fontSize = 13.sp, color = textSecondary) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .focusRequester(searchFocusRequester),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color.Transparent,
-                                unfocusedBorderColor = Color.Transparent,
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedTextColor = textPrimary,
-                                unfocusedTextColor = textPrimary
-                            ),
-                            textStyle = TextStyle(fontSize = 14.sp)
-                        )
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(
-                                onClick = { searchQuery = "" },
-                                modifier = Modifier.size(28.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "გასუფთავება",
-                                    tint = textSecondary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+            if (isSearchActive) {
+                SearchBar(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    onBack = {
+                        isSearchActive = false
+                        searchQuery = ""
+                    },
+                    focus = searchFocusRequester,
+                    colors = colors
+                )
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -400,6 +340,8 @@ fun PwaHubMainScreen(
                             }
                         }
                     }
+                } else if (isSearchActive) {
+                    SearchResults(filteredApps, openApp, openMenu, colors)
                 } else when (layout) {
                     AppsLayout.BENTO -> VibrantPackedBentoGrid(
                         apps = filteredApps,
@@ -430,6 +372,25 @@ fun PwaHubMainScreen(
         }
         }
 
+        if (showCategoryManageDialog) {
+            CategoriesScreen(
+                colors = colors,
+                categories = categories,
+                detailOf = { cat ->
+                    "${apps.count { it.category == cat.name }} აპი · ${(layouts[cat.name] ?: AppsLayout.BENTO).label}"
+                },
+                onAdd = { viewModel.addCategory(it) },
+                onRename = { cat, name ->
+                    viewModel.updateCategory(cat, name) { newName ->
+                        if (selectedCategory == cat.name) selectedCategory = newName
+                    }
+                },
+                onDelete = { categoryToDelete = it },
+                onMove = { from, to -> viewModel.moveCategory(from, to) },
+                onClose = { showCategoryManageDialog = false }
+            )
+        }
+
         if (isSettingsOpen) {
             SettingsScreen(
                 viewModel = viewModel,
@@ -443,6 +404,10 @@ fun PwaHubMainScreen(
                     showCategoryManageDialog = true
                 },
                 onRestore = { showRestoreConfirm = true },
+                onPickLayout = {
+                    isSettingsOpen = false
+                    showLayoutSheet = true
+                },
                 onClose = { isSettingsOpen = false },
                 colors = colors
             )
@@ -481,61 +446,19 @@ fun PwaHubMainScreen(
         )
     }
 
-    // Bottom-Up Category Manager Sheet
-    if (showCategoryManageDialog) {
-        CategoryManagerBottomSheet(
-            isDarkTheme = isDarkTheme,
-            categories = categories,
-            newCategoryName = newCategoryName,
-            onNewCategoryNameChange = { newCategoryName = it },
-            onAddCategory = {
-                if (newCategoryName.isNotBlank()) {
-                    viewModel.addCategory(newCategoryName)
-                    newCategoryName = ""
-                }
-            },
-            editingCategoryItem = editingCategoryItem,
-            editCategoryNameInput = editCategoryNameInput,
-            onStartEditCategory = { cat ->
-                editingCategoryItem = cat
-                editCategoryNameInput = cat.name
-            },
-            onEditCategoryNameChange = { editCategoryNameInput = it },
-            onSaveEditCategory = { cat ->
-                if (editCategoryNameInput.isNotBlank()) {
-                    viewModel.updateCategory(cat, editCategoryNameInput) { newName ->
-                        if (selectedCategory == cat.name) selectedCategory = newName
-                    }
-                    editingCategoryItem = null
-                    editCategoryNameInput = ""
-                }
-            },
-            onCancelEditCategory = {
-                editingCategoryItem = null
-                editCategoryNameInput = ""
-            },
-            onDeleteCategory = { cat -> categoryToDelete = cat },
-            onMoveCategory = { from, to ->
-                viewModel.moveCategory(from, to)
-            },
-            onDismiss = { showCategoryManageDialog = false }
-        )
-    }
-
     categoryToDelete?.let { cat ->
         val count = apps.count { it.category == cat.name }
-        AlertDialog(
-            onDismissRequest = { categoryToDelete = null },
-            title = { Text("წავშალოთ „${cat.name}“?") },
-            text = { Text(if (count == 0) "კატეგორია ცარიელია." else "მასში არსებული $count აპი „ზოგადში“ გადავა.") },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.deleteCategory(cat)
-                    if (selectedCategory == cat.name) selectedCategory = "ყველა"
-                    categoryToDelete = null
-                }) { Text("წაშლა") }
+        LauncherDialog(
+            title = "წავშალოთ „${cat.name}“?",
+            text = if (count == 0) "კატეგორია ცარიელია." else "მასში არსებული $count აპი „ზოგადში“ გადავა.",
+            colors = colors,
+            primary = DialogChoice("წაშლა") {
+                viewModel.deleteCategory(cat)
+                if (selectedCategory == cat.name) selectedCategory = "ყველა"
+                categoryToDelete = null
             },
-            dismissButton = { TextButton(onClick = { categoryToDelete = null }) { Text("დატოვება") } }
+            onDismiss = { categoryToDelete = null },
+            DialogChoice("დატოვება") { categoryToDelete = null }
         )
     }
 
@@ -600,6 +523,7 @@ fun PwaHubMainScreen(
 
     if (showRestoreConfirm) {
         RestoreConfirmDialog(
+            colors = colors,
             onConfirm = {
                 showRestoreConfirm = false
                 viewModel.syncFromCloud()
@@ -610,6 +534,8 @@ fun PwaHubMainScreen(
 
     if (cloudConflict) {
         CloudConflictDialog(
+            colors = colors,
+            onMerge = { viewModel.mergeWithCloud() },
             onUseCloud = {
                 viewModel.dismissCloudConflict()
                 viewModel.syncFromCloud()
@@ -666,6 +592,49 @@ fun PwaHubMainScreen(
             colors = colors
         )
     }
+    }
+}
+
+@Composable
+private fun SearchBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onBack: () -> Unit,
+    focus: FocusRequester,
+    colors: LauncherColors
+) {
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.Default.ArrowBack, contentDescription = "ძიების დახურვა", tint = colors.text)
+        }
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text("სახელი ან ლინკი", color = colors.muted) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = colors.text,
+                unfocusedTextColor = colors.text,
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = colors.line
+            ),
+            modifier = Modifier.weight(1f).focusRequester(focus)
+        )
+    }
+}
+
+@Composable
+private fun SearchResults(
+    apps: List<PwaApp>,
+    onOpen: (PwaApp) -> Unit,
+    onMenu: (PwaApp) -> Unit,
+    colors: LauncherColors
+) {
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("ნაპოვნია ${apps.size}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.muted)
+        AppsList(apps, onOpen, onMenu, colors)
     }
 }
 
@@ -731,6 +700,14 @@ fun BentoCard(
                     contentDescription = "რჩეული",
                     tint = Color(0xFFF59E0B),
                     modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(14.dp)
+                )
+            }
+            if (isReorderMode) {
+                Icon(
+                    Icons.Default.DragIndicator,
+                    contentDescription = null,
+                    tint = colors.muted,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(16.dp)
                 )
             }
             if (!isReorderMode) {

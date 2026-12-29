@@ -501,6 +501,58 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /** Keeps the apps of both sides; where both have an address, the phone's version wins. */
+    fun mergeWithCloud() {
+        _cloudConflict.value = false
+        runSync("სიების გაერთიანება ვერ მოხერხდა") {
+            val cloud = firebaseService.downloadFromCloud()
+            val local = localData()
+            val known = local.apps.map { it.url }.toSet()
+            val added = cloud.apps.filterNot { it.url in known }
+                .mapIndexed { index, app -> app.copy(position = local.apps.size + index) }
+            replaceLocal(CloudData(local.apps + added, (local.categories + cloud.categories).distinct()))
+            upload()
+            _syncSuccessMessage.value = "სიები გაერთიანდა"
+        }
+    }
+
+    // --- Backup to a file, with or without an account ---
+
+    fun exportToFile(uri: android.net.Uri) = fileWork("ფაილი ვერ ჩაიწერა") {
+        val json = backupAdapter.toJson(localData())
+        val stream = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
+            ?: throw Exception("ფაილი ვერ ჩაიწერა")
+        stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        "ასლი შენახულია"
+    }
+
+    fun importFromFile(uri: android.net.Uri) = fileWork("ფაილი ვერ წაიკითხა") {
+        val json = getApplication<Application>().contentResolver.openInputStream(uri)
+            ?.use { it.readBytes().toString(Charsets.UTF_8) }
+        val data = json?.let { runCatching { backupAdapter.fromJson(it) }.getOrNull() }
+        // An empty list would wipe the phone, so a wrong file must never get that far
+        if (data == null || data.apps.isEmpty()) throw Exception("ეს ფაილი აპების ასლი არ არის")
+        syncMutex.withLock { writeLocal(data) }
+        autoCloudSync()
+        "აპები აღდგა ფაილიდან"
+    }
+
+    private val _backupMessage = MutableStateFlow<String?>(null)
+    val backupMessage = _backupMessage.asStateFlow()
+
+    private val backupAdapter
+        get() = com.squareup.moshi.Moshi.Builder().build().adapter(CloudData::class.java)
+
+    private fun fileWork(fallback: String, block: suspend () -> String) {
+        viewModelScope.launch {
+            _backupMessage.value = try {
+                withContext(Dispatchers.IO) { block() }
+            } catch (e: Exception) {
+                e.localizedMessage ?: fallback
+            }
+        }
+    }
+
     fun dismissCloudConflict() {
         _cloudConflict.value = false
     }
@@ -566,6 +618,12 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun replaceLocal(cloud: CloudData) {
+        writeLocal(cloud)
+        firebaseService.autoSyncEnabled = true
+        _syncSuccessMessage.value = "მონაცემები ჩამოიტვირთა ღრუბლიდან!"
+    }
+
+    private suspend fun writeLocal(cloud: CloudData) {
         val apps = cloud.apps.map {
             PwaApp(
                 title = it.title,
@@ -583,8 +641,6 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
             .filter { it != "ზოგადი" }
             .distinct()
         repository.replaceAll(apps, names.mapIndexed { index, name -> AppCategory(name = name, position = index) })
-        firebaseService.autoSyncEnabled = true
-        _syncSuccessMessage.value = "მონაცემები ჩამოიტვირთა ღრუბლიდან!"
     }
 
     private fun autoCloudSync() {

@@ -9,6 +9,7 @@ import com.example.data.OpenVault
 import com.example.data.VaultEntry
 import com.example.data.VaultFile
 import com.example.data.VaultStore
+import com.example.data.hostOf
 import com.example.data.mergeEntries
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,9 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val mutex = Mutex()
 
     private var open: OpenVault? = null
+
+    /** A login taken from a web page, waiting for the vault to be unlocked. */
+    private var pending: VaultEntry? = null
 
     /** Raised by [lock], so work that was still running cannot unlock the screen again. */
     @Volatile
@@ -60,6 +64,32 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         _message.value = null
     }
 
+    fun saveAfterUnlock(entry: VaultEntry) {
+        pending = entry
+    }
+
+    fun dropPending() {
+        pending = null
+    }
+
+    /** Adds the waiting login, or updates the password of the same site and user name. */
+    private fun savePending() {
+        val entry = pending ?: return
+        val current = open ?: return
+        pending = null
+        val same = current.entries.firstOrNull {
+            !it.deleted && hostOf(it.site) == hostOf(entry.site) && it.login.equals(entry.login, ignoreCase = true)
+        }
+        if (same?.password == entry.password) {
+            _message.value = "ეს ლოგინი უკვე შენახულია"
+            return
+        }
+        val saved = same?.copy(password = entry.password, updatedAt = System.currentTimeMillis()) ?: entry
+        val entries = current.entries.filterNot { it.id == saved.id } + saved
+        show(store.write(current.file, current.key, mergeEntries(entries, emptyList())))
+        _message.value = if (same == null) "პაროლი შენახულია" else "პაროლი განახლდა"
+    }
+
     private fun forget() {
         open = null
         _entries.value = null
@@ -92,6 +122,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
 
     fun create(masterPassword: String) = work {
         show(store.create(masterPassword))
+        savePending()
         syncWithCloud()
     }
 
@@ -102,6 +133,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _message.value = "მთავარი პაროლი არასწორია"
         } else {
             show(opened)
+            savePending()
             syncWithCloud()
         }
     }
@@ -114,6 +146,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
             _message.value = "შედით მთავარი პაროლით"
         } else {
             show(opened)
+            savePending()
             syncWithCloud()
         }
     }
@@ -187,6 +220,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         store.forgetDeviceUnlock()
         show(store.write(opened.file, opened.key, mergeEntries(mine, opened.entries)))
         _message.value = "საცავი აღდგა"
+        savePending()
         syncWithCloud()
     }
 
