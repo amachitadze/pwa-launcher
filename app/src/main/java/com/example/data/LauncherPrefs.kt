@@ -50,7 +50,17 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getLong(UPDATE_LATER_KEY, 0L)
         set(value) = prefs.edit().putLong(UPDATE_LATER_KEY, value).apply()
 
+    /** Sites the user asked to see as on a computer. */
+    fun isDesktopMode(url: String): Boolean = url in (prefs.getStringSet(DESKTOP_KEY, emptySet()) ?: emptySet())
+
+    fun setDesktopMode(url: String, desktop: Boolean) {
+        val urls = (prefs.getStringSet(DESKTOP_KEY, emptySet()) ?: emptySet()).toMutableSet()
+        if (desktop) urls.add(url) else urls.remove(url)
+        prefs.edit().putStringSet(DESKTOP_KEY, urls).apply()
+    }
+
     private companion object {
+        const val DESKTOP_KEY = "desktop_urls"
         const val UPDATE_LATER_KEY = "update_later_until"
         const val LAYOUT_PREFIX = "layout:"
         const val DARK_KEY = "dark_theme"
