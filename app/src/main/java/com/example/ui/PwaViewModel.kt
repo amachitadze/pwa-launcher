@@ -1,5 +1,9 @@
 package com.example.ui
 
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import com.example.data.VaultStore
+import java.io.File
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -45,6 +49,15 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _firebaseEmail = MutableStateFlow(firebaseService.userEmail)
     val firebaseEmail = _firebaseEmail.asStateFlow()
+
+    private val _firebaseName = MutableStateFlow(firebaseService.userName)
+    val firebaseName = _firebaseName.asStateFlow()
+
+    private val _signOutProblem = MutableStateFlow<String?>(null)
+    val signOutProblem = _signOutProblem.asStateFlow()
+
+    private val _signOutNote = MutableStateFlow<String?>(null)
+    val signOutNote = _signOutNote.asStateFlow()
 
     private val _authLoading = MutableStateFlow(false)
     val authLoading = _authLoading.asStateFlow()
@@ -360,38 +373,35 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Firebase Authentication Methods ---
-    fun firebaseSignUp(email: String, password: String, onSuccess: () -> Unit = {}) =
-        authenticate(email, password, "რეგისტრაცია ვერ მოხერხდა", onSuccess) { e, p ->
-            firebaseService.signUp(e, p)
-        }
+    fun firebaseSignUp(email: String, password: String, name: String = "") =
+        withCredentials(email, password, "რეგისტრაცია ვერ მოხერხდა") { e, p -> firebaseService.signUp(e, p, name) }
 
-    fun firebaseSignIn(email: String, password: String, onSuccess: () -> Unit = {}) =
-        authenticate(email, password, "ავტორიზაცია ვერ მოხერხდა", onSuccess) { e, p ->
-            firebaseService.signIn(e, p)
-        }
+    fun firebaseSignIn(email: String, password: String) =
+        withCredentials(email, password, "ავტორიზაცია ვერ მოხერხდა") { e, p -> firebaseService.signIn(e, p) }
 
-    private fun authenticate(
-        email: String,
-        password: String,
-        fallback: String,
-        onSuccess: () -> Unit,
-        action: (String, String) -> Unit
-    ) {
+    fun googleSignIn(googleIdToken: String) =
+        authenticate("Google-ით შესვლა ვერ მოხერხდა") { firebaseService.signInWithGoogle(googleIdToken) }
+
+    private fun withCredentials(email: String, password: String, fallback: String, action: (String, String) -> Unit) {
         val trimmedEmail = email.trim()
         val trimmedPassword = password.trim()
         if (trimmedEmail.isBlank() || trimmedPassword.isBlank()) {
             _authError.value = "ელ-ფოსტა და პაროლი არ უნდა იყოს ცარიელი"
             return
         }
+        authenticate(fallback) { action(trimmedEmail, trimmedPassword) }
+    }
 
+    private fun authenticate(fallback: String, action: () -> Unit) {
         viewModelScope.launch {
             _authLoading.value = true
             _authError.value = null
+            _signOutNote.value = null
             try {
-                withContext(Dispatchers.IO) { action(trimmedEmail, trimmedPassword) }
+                withContext(Dispatchers.IO) { action() }
                 _isFirebaseLoggedIn.value = firebaseService.isLoggedIn
                 _firebaseEmail.value = firebaseService.userEmail
-                onSuccess()
+                _firebaseName.value = firebaseService.userName
                 reconcileWithCloud()
             } catch (e: Exception) {
                 _authError.value = e.localizedMessage ?: fallback
@@ -401,13 +411,102 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun firebaseLogout() {
-        firebaseService.logout()
-        _isFirebaseLoggedIn.value = false
-        _firebaseEmail.value = null
-        _authError.value = null
-        _syncSuccessMessage.value = null
-        _cloudConflict.value = false
+    fun showAuthError(message: String) {
+        _authError.value = message
+    }
+
+    fun changeName(name: String, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _authLoading.value = true
+            _authError.value = null
+            try {
+                withContext(Dispatchers.IO) { firebaseService.changeName(name) }
+                _firebaseName.value = firebaseService.userName
+                _syncSuccessMessage.value = "სახელი შენახულია"
+                onSuccess()
+            } catch (e: Exception) {
+                _authError.value = e.localizedMessage ?: "სახელის შენახვა ვერ მოხერხდა"
+            } finally {
+                _authLoading.value = false
+            }
+        }
+    }
+
+    /**
+     * Saves to the cloud, then empties the phone. When saving fails nothing is removed; with
+     * [force] the apps are removed anyway, and the password vault always stays.
+     */
+    fun signOut(force: Boolean, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _isSyncing.value = true
+            _authError.value = null
+            _syncSuccessMessage.value = null
+            _signOutProblem.value = null
+            try {
+                val vaultKept = withContext(Dispatchers.IO) {
+                    syncMutex.withLock {
+                        if (!force) saveBeforeLeaving()
+                        val kept = releaseVault(upload = !force)
+                        repository.replaceAll(emptyList(), emptyList())
+                        File(getApplication<Application>().noBackupFilesDir, "previews").deleteRecursively()
+                        firebaseService.logout()
+                        kept
+                    }
+                }
+                // Signing out of the sites too, so the next person does not find them open
+                CookieManager.getInstance().removeAllCookies(null)
+                WebStorage.getInstance().deleteAllData()
+                _isFirebaseLoggedIn.value = false
+                _firebaseEmail.value = null
+                _firebaseName.value = null
+                _cloudConflict.value = false
+                _signOutNote.value = if (vaultKept) {
+                    "გამოხვედით. პაროლების საცავი ტელეფონზე დარჩა, რადგან ღრუბელში მისი ზუსტი ასლი არ არის."
+                } else {
+                    "გამოხვედით. ტელეფონი გასუფთავდა."
+                }
+                onDone()
+            } catch (e: Exception) {
+                _signOutProblem.value = e.localizedMessage ?: "სინქრონიზაცია ვერ მოხერხდა"
+            } finally {
+                _isSyncing.value = false
+            }
+        }
+    }
+
+    fun dismissSignOutProblem() {
+        _signOutProblem.value = null
+    }
+
+    /** Before the two sides were ever reconciled, overwriting the cloud could lose apps: add instead. */
+    private suspend fun saveBeforeLeaving() {
+        if (firebaseService.autoSyncEnabled) {
+            upload()
+            return
+        }
+        val cloud = firebaseService.downloadFromCloud()
+        val local = localData()
+        val known = cloud.apps.map { it.url }.toSet()
+        val added = local.apps.filterNot { it.url in known }
+            .mapIndexed { index, app -> app.copy(position = cloud.apps.size + index) }
+        firebaseService.uploadToCloud(
+            CloudData(cloud.apps + added, (cloud.categories + local.categories).distinct())
+        )
+    }
+
+    /** The vault leaves the phone only when the cloud holds exactly the same one. True when it stays. */
+    private fun releaseVault(upload: Boolean): Boolean {
+        val store = VaultStore(getApplication<Application>())
+        val mine = store.read() ?: return false
+        if (!upload) return true
+        val remote = firebaseService.downloadVault()
+        if (remote == null) {
+            firebaseService.uploadVault(store.toJson(mine))
+        } else if (store.parse(remote) != mine) {
+            return true
+        }
+        store.delete()
+        return false
     }
 
     fun changeEmail(newEmail: String, currentPassword: String, onSuccess: () -> Unit = {}) {
@@ -691,7 +790,7 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 // One upload at a time, each reading the database after the previous one finished.
-                syncMutex.withLock { upload() }
+                syncMutex.withLock { if (firebaseService.isLoggedIn) upload() }
             } catch (e: Exception) {
                 _errorMessage.value = e.localizedMessage ?: "სინქრონიზაცია ვერ მოხერხდა"
             }

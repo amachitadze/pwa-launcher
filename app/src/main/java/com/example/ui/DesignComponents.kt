@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 
 /** One choice under a dialog's main button. */
 class DialogChoice(val label: String, val onClick: () -> Unit)
@@ -42,16 +41,10 @@ fun LauncherDialog(
     onDismiss: () -> Unit,
     vararg others: DialogChoice
 ) {
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(color = colors.card, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text)
-                Text(text, fontSize = 14.sp, lineHeight = 21.sp, color = colors.muted)
-                Spacer(Modifier.height(4.dp))
-                FilledChoice(primary.label, colors, onClick = primary.onClick)
-                others.forEach { OutlinedChoice(it.label, colors, onClick = it.onClick) }
-            }
-        }
+    LauncherSheet(title, onDismiss, colors) {
+        Text(text, fontSize = 14.sp, lineHeight = 21.sp, color = colors.muted)
+        FilledChoice(primary.label, colors, onClick = primary.onClick)
+        others.forEach { OutlinedChoice(it.label, colors, onClick = it.onClick) }
     }
 }
 
@@ -84,16 +77,11 @@ fun OutlinedChoice(label: String, colors: LauncherColors, color: Color = colors.
 @Composable
 fun NewCategoryDialog(colors: LauncherColors, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.canvas,
-        title = { Text("ახალი კატეგორია", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text) },
-        text = { DesignField("", name, { name = it }, colors, hint = "სახელი") },
-        confirmButton = {
-            TextButton(onClick = { onCreate(name.trim()) }, enabled = name.isNotBlank()) { Text("დამატება") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("გაუქმება", color = colors.muted) } }
-    )
+    LauncherSheet("ახალი კატეგორია", onDismiss, colors) {
+        DesignField("", name, { name = it }, colors, hint = "სახელი")
+        FilledChoice("დამატება", colors, enabled = name.isNotBlank()) { onCreate(name.trim()) }
+        OutlinedChoice("გაუქმება", colors, onClick = onDismiss)
+    }
 }
 
 /** The square button of the headers: back, search, settings and the like. */

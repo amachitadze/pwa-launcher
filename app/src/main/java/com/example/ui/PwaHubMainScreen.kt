@@ -72,7 +72,6 @@ fun PwaHubMainScreen(
     val isFirebaseLoggedIn by viewModel.isFirebaseLoggedIn.collectAsStateWithLifecycle()
     val firebaseEmail by viewModel.firebaseEmail.collectAsStateWithLifecycle()
     val cloudConflict by viewModel.cloudConflict.collectAsStateWithLifecycle()
-    var showRestoreConfirm by remember { mutableStateOf(false) }
 
     var activeAppUrl by remember { mutableStateOf<String?>(null) }
     var selectedCategory by remember { mutableStateOf("ყველა") }
@@ -198,7 +197,7 @@ fun PwaHubMainScreen(
                     .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 4.dp)
             ) {
                 if (!isSearchActive) HomeHeader(
-                    title = if (selectedCategory == "ყველა") "ყველა აპი" else selectedCategory,
+                    title = if (selectedCategory == "ყველა") "PWA Launcher" else selectedCategory,
                     subtitle = run {
                         val count = if (selectedCategory == "ყველა") apps.size else apps.count { it.category == selectedCategory }
                         val account = if (isFirebaseLoggedIn) " · " + (firebaseEmail ?: "ანგარიში") else ""
@@ -412,7 +411,10 @@ fun PwaHubMainScreen(
                     isSettingsOpen = false
                     showCategoryManageDialog = true
                 },
-                onRestore = { showRestoreConfirm = true },
+                onSignedOut = {
+                    selectedCategory = "ყველა"
+                    vaultViewModel.lock()
+                },
                 onPickLayout = {
                     isSettingsOpen = false
                     showLayoutSheet = true
@@ -421,6 +423,11 @@ fun PwaHubMainScreen(
                 colors = colors
             )
         }
+    }
+
+    // Offered first when an app is given a category
+    val popularCategories = remember(apps) {
+        apps.groupingBy { it.category }.eachCount().entries.sortedByDescending { it.value }.take(5).map { it.key }
     }
 
     // Bottom-Up Add App Sheet
@@ -438,6 +445,7 @@ fun PwaHubMainScreen(
             title = customTitleInput,
             onTitleChange = { customTitleInput = it },
             categories = categories,
+            popular = popularCategories,
             category = addCategoryInput,
             onCategoryChange = { addCategoryInput = it },
             onAddCategory = { viewModel.addCategory(it) },
@@ -477,6 +485,7 @@ fun PwaHubMainScreen(
             onAddCategory = { viewModel.addCategory(it) },
             app = app,
             categories = categories,
+            popular = popularCategories,
             desktopMode = viewModel.isDesktopMode(app.url),
             onSave = { updated, desktop ->
                 viewModel.updateApp(updated)
@@ -495,6 +504,7 @@ fun PwaHubMainScreen(
             app = currentApp,
             onAddCategory = { viewModel.addCategory(it) },
             categories = categories,
+            popular = popularCategories,
             colors = colors,
             onDismiss = { selectedAppForMenu = null },
             onToggleFavorite = {
@@ -543,17 +553,6 @@ fun PwaHubMainScreen(
             },
             onDismiss = { appToDelete = null },
             DialogChoice("დატოვება") { appToDelete = null }
-        )
-    }
-
-    if (showRestoreConfirm) {
-        RestoreConfirmDialog(
-            colors = colors,
-            onConfirm = {
-                showRestoreConfirm = false
-                viewModel.syncFromCloud()
-            },
-            onDismiss = { showRestoreConfirm = false }
         )
     }
 

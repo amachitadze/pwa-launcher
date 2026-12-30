@@ -16,7 +16,15 @@ data class AuthResponse(
     val email: String,
     val localId: String,
     val refreshToken: String? = null,
-    val expiresIn: String? = null
+    val expiresIn: String? = null,
+    val displayName: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class IdpRequest(
+    val postBody: String,
+    val requestUri: String = "http://localhost",
+    val returnSecureToken: Boolean = true
 )
 
 @JsonClass(generateAdapter = true)
@@ -24,6 +32,7 @@ data class AccountUpdateRequest(
     val idToken: String,
     val email: String? = null,
     val password: String? = null,
+    val displayName: String? = null,
     val returnSecureToken: Boolean = true
 )
 
