@@ -368,7 +368,6 @@ fun PwaHubMainScreen(
                 }
                 }
             }
-        }
 
         if (showCategoryManageDialog) {
             CategoriesScreen(
