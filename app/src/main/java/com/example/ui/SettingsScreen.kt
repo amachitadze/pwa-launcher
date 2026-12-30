@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private enum class SettingsPage { MAIN, SIGN_IN, RESET, ACCOUNT }
+private enum class SettingsPage { MAIN, ACCOUNT }
+
+private enum class AuthSheet { NONE, SIGN_IN, RESET }
 
 private enum class AccountSheet { NONE, EMAIL, PASSWORD }
 
@@ -46,6 +48,7 @@ fun SettingsScreen(
     val email by viewModel.firebaseEmail.collectAsStateWithLifecycle()
     val darkChoice by viewModel.darkTheme.collectAsStateWithLifecycle()
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    var auth by remember { mutableStateOf(AuthSheet.NONE) }
 
     fun go(next: SettingsPage) {
         viewModel.clearAuthError()
@@ -53,23 +56,34 @@ fun SettingsScreen(
         page = next
     }
 
-    // Signing in or out moves between the two account pages
+    // Signing in closes the sheet and shows the account; signing out returns to the list
     LaunchedEffect(loggedIn) {
-        if (loggedIn && (page == SettingsPage.SIGN_IN || page == SettingsPage.RESET)) page = SettingsPage.ACCOUNT
-        if (!loggedIn && page == SettingsPage.ACCOUNT) page = SettingsPage.SIGN_IN
+        if (loggedIn && auth != AuthSheet.NONE) {
+            auth = AuthSheet.NONE
+            page = SettingsPage.ACCOUNT
+        }
+        if (!loggedIn && page == SettingsPage.ACCOUNT) page = SettingsPage.MAIN
+    }
+
+    fun openAuth(next: AuthSheet) {
+        viewModel.clearAuthError()
+        viewModel.clearSyncSuccessMessage()
+        auth = next
     }
 
     val back: () -> Unit = {
-        when (page) {
-            SettingsPage.MAIN -> {
-                go(SettingsPage.MAIN)
-                onClose()
-            }
-            SettingsPage.RESET -> go(SettingsPage.SIGN_IN)
-            else -> go(SettingsPage.MAIN)
+        if (page == SettingsPage.MAIN) {
+            go(SettingsPage.MAIN)
+            onClose()
+        } else {
+            go(SettingsPage.MAIN)
         }
     }
     BackHandler(onBack = back)
+
+    if (auth != AuthSheet.NONE) {
+        AuthSheetContent(viewModel, auth, colors) { if (it == AuthSheet.NONE) auth = it else openAuth(it) }
+    }
 
     Surface(color = colors.canvas, modifier = Modifier.fillMaxSize().testTag("settings_screen")) {
         Column(
@@ -81,23 +95,11 @@ fun SettingsScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = back) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "უკან", tint = colors.text)
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = when (page) {
-                        SettingsPage.MAIN -> "პარამეტრები"
-                        SettingsPage.SIGN_IN -> "ანგარიში"
-                        SettingsPage.RESET -> "პაროლის აღდგენა"
-                        SettingsPage.ACCOUNT -> "ანგარიში და სინქრონი"
-                    },
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.text
-                )
-            }
+            PageHeader(
+                if (page == SettingsPage.MAIN) "პარამეტრები" else "ანგარიში და სინქრონი",
+                colors,
+                onBack = back
+            )
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -110,16 +112,12 @@ fun SettingsScreen(
                                 "ანგარიში და სინქრონი",
                                 if (loggedIn) email ?: "შესული ხართ" else "შესული არ ხართ",
                                 colors
-                            ) { go(if (loggedIn) SettingsPage.ACCOUNT else SettingsPage.SIGN_IN) }
+                            ) { if (loggedIn) go(SettingsPage.ACCOUNT) else openAuth(AuthSheet.SIGN_IN) }
                         }
                         Label("იერსახე", colors)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("სისტემის" to null, "ღია" to false, "მუქი" to true).forEach { (label, value) ->
-                                FilterChip(
-                                    selected = darkChoice == value,
-                                    onClick = { viewModel.setDarkTheme(value) },
-                                    label = { Text(label) }
-                                )
+                                DesignChip(label, darkChoice == value, colors) { viewModel.setDarkTheme(value) }
                             }
                         }
                         Group(colors) {
@@ -146,11 +144,22 @@ fun SettingsScreen(
                             ) { viewModel.checkForUpdate(askedByUser = true) }
                         }
                     }
-                    SettingsPage.SIGN_IN -> SignInPage(viewModel, colors) { go(SettingsPage.RESET) }
-                    SettingsPage.RESET -> ResetPage(viewModel, colors)
                     SettingsPage.ACCOUNT -> AccountPage(viewModel, email, colors, onRestore)
                 }
             }
+        }
+    }
+}
+
+/** Sign-in, registration and password reset, rising from the bottom like the other sheets. */
+@Composable
+private fun AuthSheetContent(viewModel: PwaViewModel, step: AuthSheet, colors: LauncherColors, onStep: (AuthSheet) -> Unit) {
+    LauncherSheet(if (step == AuthSheet.RESET) "პაროლის აღდგენა" else "ანგარიში", { onStep(AuthSheet.NONE) }, colors) {
+        if (step == AuthSheet.RESET) {
+            ResetPage(viewModel, colors)
+            OutlinedChoice("შესვლაზე დაბრუნება", colors) { onStep(AuthSheet.SIGN_IN) }
+        } else {
+            SignInPage(viewModel, colors) { onStep(AuthSheet.RESET) }
         }
     }
 }
@@ -197,14 +206,10 @@ private fun SignInPage(viewModel: PwaViewModel, colors: LauncherColors, onForgot
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("შესვლა" to false, "ანგარიშის შექმნა" to true).forEach { (label, value) ->
-            FilterChip(
-                selected = register == value,
-                onClick = {
-                    register = value
-                    viewModel.clearAuthError()
-                },
-                label = { Text(label) }
-            )
+            DesignChip(label, register == value, colors, Modifier.weight(1f)) {
+                register = value
+                viewModel.clearAuthError()
+            }
         }
     }
     Field("ელ-ფოსტა", email, { email = it }, colors, KeyboardType.Email)
@@ -222,9 +227,7 @@ private fun SignInPage(viewModel: PwaViewModel, colors: LauncherColors, onForgot
         if (register) viewModel.firebaseSignUp(email, password) else viewModel.firebaseSignIn(email, password)
     }
     if (!register) {
-        TextButton(onClick = onForgot, modifier = Modifier.fillMaxWidth()) {
-            Text("დაგავიწყდათ პაროლი?", color = colors.accent)
-        }
+        OutlinedChoice("დაგავიწყდათ პაროლი?", colors, onClick = onForgot)
     }
 }
 
@@ -398,25 +401,7 @@ private fun Field(
     type: KeyboardType,
     hint: String? = null
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label) },
-        placeholder = hint?.let { { Text(it) } },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = type),
-        visualTransformation = if (type == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = colors.text,
-            unfocusedTextColor = colors.text,
-            focusedBorderColor = colors.accent,
-            unfocusedBorderColor = colors.line,
-            focusedLabelColor = colors.accent,
-            unfocusedLabelColor = colors.muted
-        ),
-        modifier = Modifier.fillMaxWidth()
-    )
+    DesignField(label, value, onChange, colors, hint = hint.orEmpty(), type = type, secret = type == KeyboardType.Password)
 }
 
 @Composable

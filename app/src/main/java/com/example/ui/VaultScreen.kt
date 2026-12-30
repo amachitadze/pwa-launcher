@@ -1,6 +1,5 @@
 package com.example.ui
 
-import android.app.Activity
 import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipDescription
@@ -18,10 +17,10 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -29,13 +28,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,6 +57,17 @@ private sealed interface VaultPage {
     data object Backup : VaultPage
     data class Entry(val entry: VaultEntry) : VaultPage
     data class Edit(val entry: VaultEntry?) : VaultPage
+
+    /** The generator on its own page; its result goes into the draft of [editing]. */
+    data class Generate(val editing: VaultEntry?, val fromList: Boolean) : VaultPage
+}
+
+/** What is typed into the editor, kept while the generator page is open. */
+private class Draft(entry: VaultEntry?) {
+    var site by mutableStateOf(entry?.site.orEmpty())
+    var login by mutableStateOf(entry?.login.orEmpty())
+    var password by mutableStateOf(entry?.password.orEmpty())
+    var note by mutableStateOf(entry?.note.orEmpty())
 }
 
 /**
@@ -76,6 +85,7 @@ fun VaultScreen(
     onFill: (VaultEntry) -> Unit = {}
 ) {
     var page by remember { mutableStateOf<VaultPage>(VaultPage.Main) }
+    var draft by remember { mutableStateOf(Draft(null)) }
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val exists by viewModel.exists.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -91,8 +101,13 @@ fun VaultScreen(
         when (val current = page) {
             VaultPage.Main -> close()
             is VaultPage.Edit -> page = current.entry?.let { VaultPage.Entry(it) } ?: VaultPage.Main
+            is VaultPage.Generate -> page = if (current.fromList) VaultPage.Main else VaultPage.Edit(current.editing)
             else -> page = VaultPage.Main
         }
+    }
+    val edit: (VaultEntry?) -> Unit = {
+        draft = Draft(it)
+        page = VaultPage.Edit(it)
     }
 
     // Lock when the app leaves the screen. The file picker also does that, so backup keeps its page.
@@ -106,7 +121,7 @@ fun VaultScreen(
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(entries == null) {
-        if (entries == null && (page is VaultPage.Entry || page is VaultPage.Edit)) page = VaultPage.Main
+        if (entries == null && page != VaultPage.Help && page != VaultPage.Backup) page = VaultPage.Main
     }
 
     Dialog(
@@ -125,30 +140,18 @@ fun VaultScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = back) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "უკან", tint = colors.text)
-                    }
-                    Text(
-                        text = when (val current = page) {
-                            VaultPage.Main -> "პაროლები"
-                            VaultPage.Help -> "როგორ არის დაცული"
-                            VaultPage.Backup -> "სარეზერვო ასლი"
-                            is VaultPage.Entry -> hostOf(current.entry.site).ifBlank { current.entry.site }
-                            is VaultPage.Edit -> if (current.entry == null) "ახალი პაროლი" else "რედაქტირება"
-                        },
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.text,
-                        modifier = Modifier.weight(1f).padding(start = 8.dp)
-                    )
+                val title = when (val current = page) {
+                    VaultPage.Main -> "პაროლები"
+                    VaultPage.Help -> "როგორ არის დაცული"
+                    VaultPage.Backup -> "სარეზერვო ასლი"
+                    is VaultPage.Entry -> hostOf(current.entry.site).ifBlank { current.entry.site }
+                    is VaultPage.Edit -> if (current.entry == null) "ახალი პაროლი" else "რედაქტირება"
+                    is VaultPage.Generate -> "გენერატორი"
+                }
+                PageHeader(title, colors, onBack = back) {
                     if (page == VaultPage.Main) {
-                        IconButton(onClick = { page = VaultPage.Help }) {
-                            Icon(Icons.Default.HelpOutline, contentDescription = "როგორ არის დაცული", tint = colors.text)
-                        }
-                        IconButton(onClick = { page = VaultPage.Backup }) {
-                            Icon(Icons.Default.CloudUpload, contentDescription = "სარეზერვო ასლი", tint = colors.text)
-                        }
+                        SquareButton(Icons.Default.HelpOutline, "როგორ არის დაცული", colors) { page = VaultPage.Help }
+                        SquareButton(Icons.Default.CloudUpload, "სარეზერვო ასლი", colors) { page = VaultPage.Backup }
                     }
                 }
                 if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
@@ -161,35 +164,72 @@ fun VaultScreen(
                         Text(it, fontSize = 13.sp, color = colors.text, modifier = Modifier.padding(12.dp))
                     }
                 }
-                Column(
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val list = entries
-                    when (val current = page) {
-                        VaultPage.Help -> HelpPage(colors)
-                        VaultPage.Backup -> BackupPage(viewModel, exists, list != null, colors) { pickingFile = it }
-                        VaultPage.Main -> when {
-                            !exists -> CreatePage(viewModel, busy, colors) { page = it }
-                            list == null -> LockedPage(viewModel, busy, colors)
-                            pageUrl != null -> FillList(list, pageUrl, colors) {
+
+                val list = entries
+                when (val current = page) {
+                    VaultPage.Help -> Body { HelpPage(colors) }
+                    VaultPage.Backup -> Body { BackupPage(viewModel, exists, list != null, colors) { pickingFile = it } }
+                    VaultPage.Main -> when {
+                        !exists -> CreatePage(viewModel, busy, colors) { page = it }
+                        list == null -> LockedPage(viewModel, busy, colors)
+                        pageUrl != null -> Body {
+                            FillList(list, pageUrl, colors) {
                                 onFill(it)
                                 close()
                             }
-                            else -> EntryList(viewModel, list, colors) { page = it }
                         }
-                        is VaultPage.Entry -> EntryPage(current.entry, colors, onEdit = { page = VaultPage.Edit(current.entry) }) {
-                            viewModel.delete(current.entry)
-                            page = VaultPage.Main
-                        }
-                        is VaultPage.Edit -> EditPage(current.entry, colors) {
-                            viewModel.save(it)
-                            page = VaultPage.Main
-                        }
+                        else -> ListPage(
+                            viewModel,
+                            list,
+                            colors,
+                            onOpen = { page = VaultPage.Entry(it) },
+                            onAdd = { edit(null) },
+                            onGenerate = {
+                                draft = Draft(null)
+                                page = VaultPage.Generate(null, fromList = true)
+                            }
+                        )
+                    }
+                    is VaultPage.Entry -> EntryPage(current.entry, colors, onEdit = { edit(current.entry) }) {
+                        viewModel.delete(current.entry)
+                        page = VaultPage.Main
+                    }
+                    is VaultPage.Edit -> EditPage(
+                        draft,
+                        colors,
+                        onGenerate = { page = VaultPage.Generate(current.entry, fromList = false) }
+                    ) {
+                        val base = current.entry ?: VaultEntry(site = "", login = "", password = "")
+                        viewModel.save(
+                            base.copy(
+                                site = draft.site.trim(),
+                                login = draft.login.trim(),
+                                password = draft.password,
+                                note = draft.note.trim()
+                            )
+                        )
+                        page = VaultPage.Main
+                    }
+                    is VaultPage.Generate -> GeneratorPage(colors) {
+                        draft.password = it
+                        page = VaultPage.Edit(current.editing)
                     }
                 }
             }
         }
+    }
+}
+
+/** Scrolling content with the page's buttons held at the bottom. */
+@Composable
+private fun ColumnScope.Body(bottom: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        content = content
+    )
+    if (bottom != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = bottom)
     }
 }
 
@@ -228,87 +268,99 @@ private fun confirmOwner(context: Context, title: String, onSuccess: () -> Unit)
 }
 
 @Composable
-private fun CreatePage(viewModel: VaultViewModel, busy: Boolean, colors: LauncherColors, go: (VaultPage) -> Unit) {
+private fun ColumnScope.CreatePage(viewModel: VaultViewModel, busy: Boolean, colors: LauncherColors, go: (VaultPage) -> Unit) {
     var master by remember { mutableStateOf("") }
     var repeated by remember { mutableStateOf("") }
 
-    Text(
-        "შექმენით მთავარი პაროლი. მით იშიფრება ყველა დანარჩენი.",
-        fontSize = 14.sp,
-        color = colors.muted
-    )
-    VaultField("მთავარი პაროლი", master, { master = it }, colors, secret = true)
-    VaultField("გაიმეორეთ", repeated, { repeated = it }, colors, secret = true)
-    Text(
-        "მინიმუმ $MIN_MASTER_LENGTH სიმბოლო. თუ დაგავიწყდათ, პაროლებს ვეღარავინ აღადგენს, ვერც ჩვენ.",
-        fontSize = 12.sp,
-        color = colors.muted
-    )
-    MainButton("საცავის შექმნა", !busy && master.length >= MIN_MASTER_LENGTH && master == repeated, colors) {
-        viewModel.create(master)
-    }
-    TextButton(onClick = { go(VaultPage.Backup) }, modifier = Modifier.fillMaxWidth()) {
-        Text("უკვე მაქვს ასლი: აღდგენა", color = colors.accent)
-    }
-    TextButton(onClick = { go(VaultPage.Help) }, modifier = Modifier.fillMaxWidth()) {
-        Text("როგორ არის დაცული?", color = colors.accent)
+    Body(bottom = {
+        FilledChoice("საცავის შექმნა", colors, enabled = !busy && master.length >= MIN_MASTER_LENGTH && master == repeated) {
+            viewModel.create(master)
+        }
+        OutlinedChoice("უკვე მაქვს ასლი: აღდგენა", colors) { go(VaultPage.Backup) }
+    }) {
+        Text("შექმენით მთავარი პაროლი. მით იშიფრება ყველა დანარჩენი.", fontSize = 14.sp, color = colors.muted)
+        DesignField("მთავარი პაროლი", master, { master = it }, colors, secret = true)
+        DesignField("გაიმეორეთ", repeated, { repeated = it }, colors, secret = true)
+        Text(
+            "მინიმუმ $MIN_MASTER_LENGTH სიმბოლო. თუ დაგავიწყდათ, პაროლებს ვეღარავინ აღადგენს, ვერც ჩვენ.",
+            fontSize = 12.sp,
+            color = colors.muted
+        )
+        TextButton(onClick = { go(VaultPage.Help) }) { Text("როგორ არის დაცული?", color = colors.accent) }
     }
 }
 
 @Composable
-private fun LockedPage(viewModel: VaultViewModel, busy: Boolean, colors: LauncherColors) {
+private fun ColumnScope.LockedPage(viewModel: VaultViewModel, busy: Boolean, colors: LauncherColors) {
     val context = LocalContext.current
     var master by remember { mutableStateOf("") }
     val byDevice = remember(busy) { viewModel.hasDeviceUnlock() }
+    var typing by remember { mutableStateOf(false) }
     val ask = { confirmOwner(context, "პაროლების გახსნა") { viewModel.unlockWithDevice() } }
+    val withPassword = typing || !byDevice
 
     LaunchedEffect(Unit) { if (viewModel.hasDeviceUnlock()) ask() }
 
-    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Default.Lock, contentDescription = null, tint = colors.accent, modifier = Modifier.size(56.dp))
-        Spacer(Modifier.height(8.dp))
-        Text("ჩაკეტილია", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text)
-    }
-    VaultField("მთავარი პაროლი", master, { master = it }, colors, secret = true)
-    MainButton("გახსნა", !busy && master.isNotEmpty(), colors) { viewModel.unlock(master) }
-    if (byDevice) {
-        OutlinedButton(onClick = ask, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-            Text("თითის ანაბეჭდით ან PIN-ით", color = colors.text)
+    Column(
+        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(color = colors.card, shape = RoundedCornerShape(28.dp), modifier = Modifier.size(88.dp)) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = colors.accent, modifier = Modifier.size(40.dp))
+            }
         }
+        Text("ჩაკეტილია", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text)
+        Text(
+            if (withPassword) "გახსენით მთავარი პაროლით." else "გახსენით თითის ანაბეჭდით ან ტელეფონის PIN-ით.",
+            fontSize = 14.sp,
+            color = colors.muted,
+            textAlign = TextAlign.Center
+        )
+        if (withPassword) DesignField("მთავარი პაროლი", master, { master = it }, colors, secret = true)
+    }
+    if (withPassword) {
+        FilledChoice("გახსნა", colors, enabled = !busy && master.isNotEmpty()) { viewModel.unlock(master) }
+        if (byDevice) OutlinedChoice("თითის ანაბეჭდით ან PIN-ით", colors, onClick = ask)
+    } else {
+        FilledChoice("გახსნა", colors, enabled = !busy, onClick = ask)
+        OutlinedChoice("მთავარი პაროლით", colors) { typing = true }
     }
 }
 
 @Composable
-private fun EntryList(
+private fun ColumnScope.ListPage(
     viewModel: VaultViewModel,
     entries: List<VaultEntry>,
     colors: LauncherColors,
-    go: (VaultPage) -> Unit
+    onOpen: (VaultEntry) -> Unit,
+    onAdd: () -> Unit,
+    onGenerate: () -> Unit
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     val shown = entries.filter { it.site.contains(query, true) || it.login.contains(query, true) }
 
-    if (viewModel.deviceUnlockSupported && !viewModel.hasDeviceUnlock()) {
-        OutlinedButton(
-            onClick = { confirmOwner(context, "სწრაფი გახსნის ჩართვა") { viewModel.enableDeviceUnlock() } },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("ჩართე გახსნა თითის ანაბეჭდით", color = colors.accent)
+    Body(bottom = {
+        OutlinedChoice("ძლიერი პაროლის გენერატორი", colors, onClick = onGenerate)
+        FilledChoice("პაროლის დამატება", colors, onClick = onAdd)
+    }) {
+        DesignField("", query, { query = it }, colors, hint = "საიტი ან ლოგინი")
+        if (viewModel.deviceUnlockSupported && !viewModel.hasDeviceUnlock()) {
+            OutlinedChoice("ჩართე გახსნა თითის ანაბეჭდით", colors, color = colors.accent) {
+                confirmOwner(context, "სწრაფი გახსნის ჩართვა") { viewModel.enableDeviceUnlock() }
+            }
         }
-    }
-    if (entries.isNotEmpty()) VaultField("საიტი ან ლოგინი", query, { query = it }, colors)
-    if (entries.isEmpty()) {
-        Text("ჯერ არცერთი პაროლი არ გაქვთ.", fontSize = 14.sp, color = colors.muted)
-    }
-    shown.forEach { entry ->
-        EntryRow(entry, colors, onClick = { go(VaultPage.Entry(entry)) }) {
-            IconButton(onClick = { copySecret(context, entry.password) }) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "პაროლის კოპირება", tint = colors.muted)
+        if (entries.isEmpty()) Text("ჯერ არცერთი პაროლი არ გაქვთ.", fontSize = 14.sp, color = colors.muted)
+        shown.forEach { entry ->
+            EntryRow(entry, colors, onClick = { onOpen(entry) }) {
+                SquareButton(Icons.Default.ContentCopy, "პაროლის კოპირება", colors, container = colors.canvas) {
+                    copySecret(context, entry.password)
+                }
             }
         }
     }
-    MainButton("პაროლის დამატება", true, colors) { go(VaultPage.Edit(null)) }
 }
 
 @Composable
@@ -327,14 +379,22 @@ private fun FillList(entries: List<VaultEntry>, pageUrl: String, colors: Launche
 
 @Composable
 private fun EntryRow(entry: VaultEntry, colors: LauncherColors, onClick: () -> Unit, trailing: @Composable () -> Unit) {
+    val name = hostOf(entry.site).ifBlank { entry.site }
     Surface(onClick = onClick, color = colors.card, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.heightIn(min = 68.dp).padding(start = 12.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Box(
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(badgeColor(name)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(name.take(1).uppercase(), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            }
             Column(modifier = Modifier.weight(1f)) {
-                Text(hostOf(entry.site).ifBlank { entry.site }, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text)
-                Text(entry.login, fontSize = 12.sp, color = colors.muted)
+                Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text, maxLines = 1)
+                Text(entry.login, fontSize = 12.sp, color = colors.muted, maxLines = 1)
             }
             trailing()
         }
@@ -342,34 +402,38 @@ private fun EntryRow(entry: VaultEntry, colors: LauncherColors, onClick: () -> U
 }
 
 @Composable
-private fun EntryPage(entry: VaultEntry, colors: LauncherColors, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun ColumnScope.EntryPage(entry: VaultEntry, colors: LauncherColors, onEdit: () -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
     var visible by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf(false) }
 
-    ValueRow("საიტი", entry.site, colors) {}
-    ValueRow("ლოგინი", entry.login, colors) {
-        IconButton(onClick = { copyPlain(context, entry.login) }) {
-            Icon(Icons.Default.ContentCopy, contentDescription = "ლოგინის კოპირება", tint = colors.text)
+    Body(bottom = {
+        FilledChoice("რედაქტირება", colors, onClick = onEdit)
+        OutlinedChoice("წაშლა", colors, color = Color(0xFFC4302B)) { confirming = true }
+    }) {
+        ValueRow("საიტი", entry.site, colors) {
+            SquareButton(Icons.Default.Language, "საიტის გახსნა", colors, container = colors.canvas) {
+                openInBrowser(context, if (entry.site.contains("://")) entry.site else "https://${entry.site}")
+            }
         }
-    }
-    ValueRow("პაროლი", if (visible) entry.password else "••••••••••", colors) {
-        IconButton(onClick = { visible = !visible }) {
-            Icon(
+        ValueRow("ლოგინი", entry.login, colors) {
+            SquareButton(Icons.Default.ContentCopy, "ლოგინის კოპირება", colors, container = colors.canvas) {
+                copyPlain(context, entry.login)
+            }
+        }
+        ValueRow("პაროლი", if (visible) entry.password else "••••••••••••", colors) {
+            SquareButton(
                 if (visible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                contentDescription = if (visible) "პაროლის დამალვა" else "პაროლის ჩვენება",
-                tint = colors.text
-            )
+                if (visible) "პაროლის დამალვა" else "პაროლის ჩვენება",
+                colors,
+                container = colors.canvas
+            ) { visible = !visible }
+            SquareButton(Icons.Default.ContentCopy, "პაროლის კოპირება", colors, container = colors.canvas) {
+                copySecret(context, entry.password)
+            }
         }
-        IconButton(onClick = { copySecret(context, entry.password) }) {
-            Icon(Icons.Default.ContentCopy, contentDescription = "პაროლის კოპირება", tint = colors.text)
-        }
-    }
-    if (entry.note.isNotBlank()) ValueRow("შენიშვნა", entry.note, colors) {}
-    Text("კოპირებული პაროლი 30 წამში წაიშლება ბუფერიდან.", fontSize = 12.sp, color = colors.muted)
-    MainButton("რედაქტირება", true, colors, onEdit)
-    OutlinedButton(onClick = { confirming = true }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-        Text("წაშლა", color = MaterialTheme.colorScheme.error)
+        if (entry.note.isNotBlank()) ValueRow("შენიშვნა", entry.note, colors) {}
+        Text("კოპირებული პაროლი 30 წამში წაიშლება ბუფერიდან.", fontSize = 12.sp, color = colors.muted)
     }
     if (confirming) {
         LauncherDialog(
@@ -387,11 +451,12 @@ private fun EntryPage(entry: VaultEntry, colors: LauncherColors, onEdit: () -> U
 private fun ValueRow(label: String, value: String, colors: LauncherColors, actions: @Composable () -> Unit) {
     Surface(color = colors.card, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = Modifier.heightIn(min = 68.dp).padding(start = 16.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
-                Text(label, fontSize = 12.sp, color = colors.muted)
+                Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.muted)
                 Text(value, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
             }
             actions()
@@ -400,75 +465,89 @@ private fun ValueRow(label: String, value: String, colors: LauncherColors, actio
 }
 
 @Composable
-private fun EditPage(entry: VaultEntry?, colors: LauncherColors, onSave: (VaultEntry) -> Unit) {
-    var site by remember { mutableStateOf(entry?.site.orEmpty()) }
-    var login by remember { mutableStateOf(entry?.login.orEmpty()) }
-    var password by remember { mutableStateOf(entry?.password.orEmpty()) }
-    var note by remember { mutableStateOf(entry?.note.orEmpty()) }
-    var generating by remember { mutableStateOf(false) }
-
-    VaultField("საიტი", site, { site = it }, colors, hint = "მაგ: github.com", type = KeyboardType.Uri)
-    VaultField("ლოგინი", login, { login = it }, colors, type = KeyboardType.Email)
-    VaultField("პაროლი", password, { password = it }, colors, secret = true)
-    OutlinedButton(onClick = { generating = !generating }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-        Text("ძლიერი პაროლის გენერატორი", color = colors.accent)
-    }
-    if (generating) {
-        Generator(colors) {
-            password = it
-            generating = false
-        }
-    }
-    VaultField("შენიშვნა", note, { note = it }, colors, hint = "არასავალდებულო")
-    MainButton("შენახვა", site.isNotBlank() && password.isNotEmpty(), colors) {
-        val base = entry ?: VaultEntry(site = "", login = "", password = "")
-        onSave(base.copy(site = site.trim(), login = login.trim(), password = password, note = note.trim()))
+private fun ColumnScope.EditPage(draft: Draft, colors: LauncherColors, onGenerate: () -> Unit, onSave: () -> Unit) {
+    Body(bottom = {
+        FilledChoice("შენახვა", colors, enabled = draft.site.isNotBlank() && draft.password.isNotEmpty(), onClick = onSave)
+    }) {
+        DesignField("საიტი", draft.site, { draft.site = it }, colors, hint = "მაგ: github.com", type = KeyboardType.Uri)
+        DesignField("ლოგინი", draft.login, { draft.login = it }, colors, hint = "ელ-ფოსტა ან სახელი", type = KeyboardType.Email)
+        DesignField("პაროლი", draft.password, { draft.password = it }, colors, secret = true)
+        OutlinedChoice("ძლიერი პაროლის შექმნა", colors, color = colors.accent, onClick = onGenerate)
+        DesignField("შენიშვნა", draft.note, { draft.note = it }, colors, hint = "არასავალდებულო")
     }
 }
 
 @Composable
-private fun Generator(colors: LauncherColors, onUse: (String) -> Unit) {
+private fun ColumnScope.GeneratorPage(colors: LauncherColors, onUse: (String) -> Unit) {
     var length by remember { mutableFloatStateOf(16f) }
     var upper by remember { mutableStateOf(true) }
     var digits by remember { mutableStateOf(true) }
     var symbols by remember { mutableStateOf(true) }
     var plain by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
-    val result = remember(length.roundToInt(), upper, digits, symbols, plain, round) {
-        PasswordGenerator.generate(length.roundToInt(), upper, digits, symbols, plain)
+    val count = length.roundToInt()
+    val result = remember(count, upper, digits, symbols, plain, round) {
+        PasswordGenerator.generate(count, upper, digits, symbols, plain)
     }
+    // Rough entropy: the length times the bits one character of the chosen set carries
+    val pool = 26 + (if (upper) 26 else 0) + (if (digits) 10 else 0) + (if (symbols) 13 else 0)
+    val bits = count * kotlin.math.log2(pool.toFloat())
 
-    Surface(color = colors.card, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Body(bottom = {
+        FilledChoice("გამოყენება", colors) { onUse(result) }
+        OutlinedChoice("სხვა ვარიანტი", colors) { round++ }
+    }) {
+        Surface(color = colors.card, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
             Text(
                 result,
-                fontSize = 20.sp,
+                fontSize = 21.sp,
+                fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
                 color = colors.text,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
             )
-            Text("სიგრძე: ${length.roundToInt()}", fontSize = 14.sp, color = colors.text)
-            Slider(value = length, onValueChange = { length = it }, valueRange = 10f..40f)
-            Option("დიდი ასოები", upper, colors) { upper = it }
-            Option("ციფრები", digits, colors) { digits = it }
-            Option("სიმბოლოები", symbols, colors) { symbols = it }
-            Option("მსგავსის გარეშე (0 O, 1 l I)", plain, colors) { plain = it }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { round++ }, modifier = Modifier.weight(1f)) {
-                    Text("სხვა", color = colors.text)
-                }
-                Button(onClick = { onUse(result) }, modifier = Modifier.weight(1f)) { Text("გამოყენება") }
+        }
+        Text(
+            when {
+                bits >= 90 -> "ძალიან ძლიერი"
+                bits >= 65 -> "ძლიერი"
+                else -> "საშუალო"
+            },
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.accent
+        )
+        Text("სიგრძე: $count", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+        Slider(
+            value = length,
+            onValueChange = { length = it },
+            valueRange = 10f..40f,
+            colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent)
+        )
+        Surface(color = colors.card, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Column {
+                Option("დიდი ასოები", "A–Z", upper, colors) { upper = it }
+                Option("ციფრები", "0–9", digits, colors) { digits = it }
+                Option("სიმბოლოები", "! # $ %", symbols, colors) { symbols = it }
+                Option("მსგავსის გარეშე", "0 O, 1 l I", plain, colors) { plain = it }
             }
         }
     }
 }
 
 @Composable
-private fun Option(label: String, checked: Boolean, colors: LauncherColors, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 14.sp, color = colors.text, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
+private fun Option(label: String, detail: String, checked: Boolean, colors: LauncherColors, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 8.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(vertical = 10.dp)) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+            Text(detail, fontSize = 12.sp, color = colors.muted)
+        }
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = CheckboxDefaults.colors(checkedColor = colors.accent)
+        )
     }
 }
 
@@ -492,7 +571,7 @@ private fun BackupPage(
 
     Text("ასლი ყოველთვის დაშიფრულია. გასახსნელად მთავარი პაროლი სჭირდება.", fontSize = 14.sp, color = colors.muted)
     if (exists) {
-        MainButton("დაშიფრული ასლის შენახვა", true, colors) {
+        FilledChoice("დაშიფრული ასლის შენახვა", colors) {
             picking(true)
             save.launch("pwa-launcher-passwords.json")
         }
@@ -510,21 +589,15 @@ private fun BackupPage(
     if (!exists || unlocked) {
         HorizontalDivider(color = colors.line)
         Text("აღდგენა", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.text)
-        VaultField("ასლის მთავარი პაროლი", master, { master = it }, colors, secret = true)
-        OutlinedButton(
-            onClick = {
+        DesignField("ასლის მთავარი პაროლი", master, { master = it }, colors, secret = true)
+        OutlinedChoice("ფაილიდან", colors) {
+            if (master.isNotEmpty()) {
                 picking(true)
                 load.launch(arrayOf("*/*"))
-            },
-            enabled = master.isNotEmpty(),
-            modifier = Modifier.fillMaxWidth().height(52.dp)
-        ) { Text("ფაილიდან", color = colors.text) }
+            }
+        }
         if (viewModel.cloudReady) {
-            OutlinedButton(
-                onClick = { viewModel.restoreFromCloud(master) },
-                enabled = master.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) { Text("ღრუბლიდან", color = colors.text) }
+            OutlinedChoice("ღრუბლიდან", colors) { if (master.isNotEmpty()) viewModel.restoreFromCloud(master) }
         }
     }
 }
@@ -545,64 +618,6 @@ private fun HelpPage(colors: LauncherColors) {
                 Text(body, fontSize = 13.sp, lineHeight = 20.sp, color = colors.muted)
             }
         }
-    }
-}
-
-@Composable
-private fun VaultField(
-    label: String,
-    value: String,
-    onChange: (String) -> Unit,
-    colors: LauncherColors,
-    secret: Boolean = false,
-    hint: String = "",
-    type: KeyboardType = KeyboardType.Text
-) {
-    var shown by remember { mutableStateOf(false) }
-    OutlinedTextField(
-        value = value,
-        onValueChange = onChange,
-        label = { Text(label) },
-        placeholder = { Text(hint, color = colors.muted) },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else type),
-        visualTransformation = if (secret && !shown) PasswordVisualTransformation() else VisualTransformation.None,
-        trailingIcon = if (secret) {
-            {
-                IconButton(onClick = { shown = !shown }) {
-                    Icon(
-                        if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                        contentDescription = if (shown) "დამალვა" else "ჩვენება",
-                        tint = colors.muted
-                    )
-                }
-            }
-        } else {
-            null
-        },
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = colors.text,
-            unfocusedTextColor = colors.text,
-            focusedBorderColor = colors.accent,
-            unfocusedBorderColor = colors.line,
-            focusedLabelColor = colors.accent,
-            unfocusedLabelColor = colors.muted
-        ),
-        modifier = Modifier.fillMaxWidth()
-    )
-}
-
-@Composable
-private fun MainButton(text: String, enabled: Boolean, colors: LauncherColors, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.onAccent),
-        modifier = Modifier.fillMaxWidth().height(52.dp)
-    ) {
-        Text(text, fontWeight = FontWeight.Bold)
     }
 }
 

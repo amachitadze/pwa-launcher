@@ -1,5 +1,11 @@
 package com.example.ui
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.BackHandler
@@ -109,6 +115,7 @@ fun PwaHubMainScreen(
     var editingApp by remember { mutableStateOf<PwaApp?>(null) }
     var addCardSize by remember { mutableStateOf("1x1") }
     var categoryToDelete by remember { mutableStateOf<AppCategory?>(null) }
+    var appToDelete by remember { mutableStateOf<PwaApp?>(null) }
 
     LaunchedEffect(isSearchActive) {
         if (!isSearchActive) searchQuery = ""
@@ -506,18 +513,31 @@ fun PwaHubMainScreen(
                 isReorderMode = true
             },
             onDelete = {
-                val appToDelete = currentApp
                 selectedAppForMenu = null
-                viewModel.deleteApp(appToDelete)
+                appToDelete = currentApp
+            },
+        )
+    }
+
+    appToDelete?.let { app ->
+        LauncherDialog(
+            title = "წავშალოთ „${app.title}“?",
+            text = "აპი სიიდან წაიშლება.",
+            colors = colors,
+            primary = DialogChoice("წაშლა") {
+                appToDelete = null
+                viewModel.deleteApp(app)
                 coroutineScope.launch {
                     val result = snackbarHost.showSnackbar(
-                        message = "„${appToDelete.title}“ წაიშალა",
+                        message = "„${app.title}“ წაიშალა",
                         actionLabel = "დაბრუნება",
                         duration = SnackbarDuration.Long
                     )
-                    if (result == SnackbarResult.ActionPerformed) viewModel.restoreApp(appToDelete)
+                    if (result == SnackbarResult.ActionPerformed) viewModel.restoreApp(app)
                 }
             },
+            onDismiss = { appToDelete = null },
+            DialogChoice("დატოვება") { appToDelete = null }
         )
     }
 
@@ -660,14 +680,28 @@ fun BentoCard(
     Surface(
         shape = RoundedCornerShape(22.dp),
         color = colors.card,
-        border = BorderStroke(
-            width = if (isDropTarget || isReorderMode) 2.dp else 1.dp,
-            color = if (isDropTarget || isReorderMode) colors.accent else colors.line
-        ),
+        border = when {
+            isDropTarget -> BorderStroke(3.dp, colors.accent)
+            isReorderMode -> null
+            else -> BorderStroke(1.dp, colors.line)
+        },
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(22.dp))
             .clickable(enabled = !isReorderMode, onClick = onClick)
+            .drawWithContent {
+                drawContent()
+                if (isReorderMode && !isDropTarget) {
+                    val stroke = 2.dp.toPx()
+                    drawRoundRect(
+                        color = colors.accent,
+                        topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(size.width - stroke, size.height - stroke),
+                        cornerRadius = CornerRadius(22.dp.toPx()),
+                        style = Stroke(stroke, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())))
+                    )
+                }
+            }
             .testTag("app_card_${app.id}")
     ) {
         Box(modifier = Modifier.fillMaxSize()) {

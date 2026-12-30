@@ -1,5 +1,21 @@
 package com.example.ui
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,5 +76,104 @@ fun OutlinedChoice(label: String, colors: LauncherColors, color: Color = colors.
         modifier = Modifier.fillMaxWidth().height(48.dp)
     ) {
         Text(label, color = color, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** The square button of the headers: back, search, settings and the like. */
+@Composable
+fun SquareButton(
+    icon: ImageVector,
+    label: String,
+    colors: LauncherColors,
+    container: Color = colors.card,
+    tint: Color = colors.text,
+    onClick: () -> Unit
+) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(14.dp), color = container, modifier = Modifier.size(44.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+/** Back button and page title. */
+@Composable
+fun PageHeader(title: String, colors: LauncherColors, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SquareButton(Icons.Default.ArrowBack, "უკან", colors, onClick = onBack)
+        Text(
+            title,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.text,
+            maxLines = 1,
+            modifier = Modifier.weight(1f).padding(start = 4.dp)
+        )
+        actions()
+    }
+}
+
+/** A white field with its name above it. */
+@Composable
+fun DesignField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    colors: LauncherColors,
+    hint: String = "",
+    type: KeyboardType = KeyboardType.Text,
+    secret: Boolean = false
+) {
+    var shown by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (label.isNotEmpty()) Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.muted)
+        OutlinedTextField(
+            value = value,
+            onValueChange = onChange,
+            placeholder = { Text(hint, fontSize = 14.sp, color = colors.muted) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else type),
+            visualTransformation = if (secret && !shown) PasswordVisualTransformation() else VisualTransformation.None,
+            trailingIcon = if (secret) {
+                {
+                    IconButton(onClick = { shown = !shown }) {
+                        Icon(
+                            if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = if (shown) "დამალვა" else "ჩვენება",
+                            tint = colors.muted
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = colors.card,
+                unfocusedContainerColor = colors.card,
+                focusedTextColor = colors.text,
+                unfocusedTextColor = colors.text,
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = colors.line
+            ),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label.ifEmpty { hint } }
+        )
+    }
+}
+
+/** A choice pill; the chosen one is filled dark. */
+@Composable
+fun DesignChip(label: String, selected: Boolean, colors: LauncherColors, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) colors.text else colors.card,
+        border = if (selected) null else BorderStroke(1.dp, colors.line),
+        modifier = modifier.height(42.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 18.dp)) {
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (selected) colors.canvas else colors.text)
+        }
     }
 }
