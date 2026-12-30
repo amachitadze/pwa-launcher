@@ -1,5 +1,11 @@
 package com.example.ui
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -103,28 +109,14 @@ fun HomeHeader(
                 Text("მზადაა", fontWeight = FontWeight.Bold)
             }
         } else {
-            HeaderButton(Icons.Default.SpaceDashboard, "განლაგების შეცვლა", onPickLayout, colors)
-            HeaderButton(
+            SquareButton(Icons.Default.SpaceDashboard, "განლაგების შეცვლა", colors, onClick = onPickLayout)
+            SquareButton(
                 if (isSearchActive) Icons.Default.SearchOff else Icons.Default.Search,
                 "ძიება",
-                onToggleSearch,
-                colors
+                colors,
+                onClick = onToggleSearch
             )
-            HeaderButton(Icons.Default.Settings, "პარამეტრები", onOpenSettings, colors)
-        }
-    }
-}
-
-@Composable
-private fun HeaderButton(icon: ImageVector, label: String, onClick: () -> Unit, colors: LauncherColors) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = colors.card,
-        modifier = Modifier.size(44.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = label, tint = colors.text, modifier = Modifier.size(22.dp))
+            SquareButton(Icons.Default.Settings, "პარამეტრები", colors, onClick = onOpenSettings)
         }
     }
 }
@@ -340,59 +332,79 @@ fun LayoutSheet(
     onDismiss: () -> Unit,
     colors: LauncherColors
 ) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.card
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text("განლაგება · $categoryLabel", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text)
-            AppsLayout.entries.forEach { layout ->
-                val isCurrent = layout == current
-                Surface(
-                    onClick = { onPick(layout, false) },
-                    shape = RoundedCornerShape(18.dp),
-                    color = colors.card,
-                    border = BorderStroke(2.dp, if (isCurrent) colors.accent else colors.line),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("layout_${layout.key}")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+    var everywhere by remember { mutableStateOf(false) }
+    LauncherSheet("განლაგება · $categoryLabel", onDismiss, colors) {
+        AppsLayout.entries.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.height(IntrinsicSize.Max)) {
+                pair.forEach { layout ->
+                    Surface(
+                        onClick = { onPick(layout, everywhere) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = colors.card,
+                        border = BorderStroke(2.dp, if (layout == current) colors.accent else colors.line),
+                        modifier = Modifier.weight(1f).fillMaxHeight().testTag("layout_${layout.key}")
                     ) {
-                        Icon(layout.icon(), contentDescription = null, tint = colors.text)
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            LayoutDrawing(layout, colors.line)
+                            Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
                             Text(layout.label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text)
-                            Text(layout.hint, fontSize = 12.sp, color = colors.muted)
-                        }
-                        if (isCurrent) {
-                            Icon(Icons.Default.Check, contentDescription = "არჩეული", tint = colors.accent)
+                            Text(layout.hint, fontSize = 11.sp, lineHeight = 14.sp, color = colors.muted)
                         }
                     }
                 }
             }
-            TextButton(onClick = { onPick(current, true) }, modifier = Modifier.fillMaxWidth()) {
-                Text("„${current.label}“ ყველა კატეგორიაში", color = colors.accent, fontWeight = FontWeight.Bold)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("ყველა კატეგორიაში", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                Text("იგივე განლაგება ყველგან", fontSize = 12.sp, color = colors.muted)
             }
+            Checkbox(
+                checked = everywhere,
+                onCheckedChange = {
+                    everywhere = it
+                    if (it) onPick(current, true)
+                }
+            )
         }
     }
 }
 
-private fun AppsLayout.icon(): ImageVector = when (this) {
-    AppsLayout.BENTO -> Icons.Default.Dashboard
-    AppsLayout.GRID -> Icons.Default.Apps
-    AppsLayout.LIST -> Icons.Default.ViewList
-    AppsLayout.CARDS -> Icons.Default.ViewAgenda
+/** Rows of blocks shaped like the cards of a layout. */
+@Composable
+private fun LayoutDrawing(layout: AppsLayout, color: Color) {
+    @Composable
+    fun RowScope.Block(weight: Float, height: Int) {
+        Box(Modifier.weight(weight).height(height.dp).clip(RoundedCornerShape(4.dp)).background(color))
+    }
+
+    @Composable
+    fun Line(content: @Composable RowScope.() -> Unit) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), content = content)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        when (layout) {
+            AppsLayout.BENTO -> {
+                Line {
+                    Block(2f, 38)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        repeat(2) { Box(Modifier.fillMaxWidth().height(17.dp).clip(RoundedCornerShape(4.dp)).background(color)) }
+                    }
+                }
+                Line {
+                    Block(1f, 16)
+                    Block(2f, 16)
+                }
+            }
+            AppsLayout.GRID -> repeat(2) { Line { repeat(4) { Block(1f, 17) } } }
+            AppsLayout.LIST -> repeat(3) { Line { Block(1f, 17) } }
+            AppsLayout.CARDS -> {
+                Line { Block(1f, 38) }
+                Line { Block(1f, 16) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -481,7 +493,7 @@ fun AppsList(
     }
 }
 
-/** A few large cards for the apps used most. */
+/** Square cards with a picture of each site. */
 @Composable
 fun AppsLargeCards(
     apps: List<PwaApp>,
@@ -489,29 +501,43 @@ fun AppsLargeCards(
     onOpenAppMenu: (PwaApp) -> Unit,
     colors: LauncherColors
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(apps, key = { it.id }) { app ->
-            AppSurface(app, onAppClick, onOpenAppMenu, colors) {
-                Column {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(116.dp)
-                            .background(colors.accent.copy(alpha = 0.12f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AppBadge(app, 72, colors)
-                    }
-                    Row(
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppNameAndHost(app, colors, Modifier.weight(1f))
-                        AppMenuButton(app, onOpenAppMenu, colors)
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Underneath the cards: photographs the sites that have no picture yet
+        PreviewMaker(apps.map { it.url })
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().background(colors.canvas),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(apps, key = { it.id }) { app ->
+                AppSurface(app, onAppClick, onOpenAppMenu, colors) {
+                    Column(modifier = Modifier.aspectRatio(1f)) {
+                        val preview = rememberSitePreview(app.url)
+                        Box(
+                            modifier = Modifier.fillMaxWidth().weight(1f).background(badgeColor(app.title)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (preview != null) {
+                                Image(
+                                    bitmap = preview,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    alignment = Alignment.TopCenter,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                Box(Modifier.size(96.dp)) {
+                                    PwaCustomIcon(iconBase64 = app.iconBase64, title = app.title, onColor = Color.White)
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            AppNameAndHost(app, colors, Modifier.weight(1f))
+                            AppMenuButton(app, onOpenAppMenu, colors)
+                        }
                     }
                 }
             }

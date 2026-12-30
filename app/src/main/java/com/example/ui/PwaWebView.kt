@@ -306,6 +306,7 @@ fun PwaWebView(
                     var downX = 0f
                     var downY = 0f
 
+                    val url0 = url
                     WebView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -348,6 +349,9 @@ fun PwaWebView(
                                 super.onPageFinished(view, url)
                                 isLoading = false
                                 syncNavigationState(view)
+                                if (view != null && !view.canGoBack()) {
+                                    view.postDelayed({ SitePreviews.capture(ctx, view, url0) }, 2500)
+                                }
                             }
 
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {

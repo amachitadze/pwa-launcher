@@ -48,7 +48,7 @@ private val CARD_SIZES = listOf("1x1" to "პატარა", "2x1" to "გა�
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LauncherSheet(
+internal fun LauncherSheet(
     title: String,
     onDismiss: () -> Unit,
     colors: LauncherColors,
@@ -68,7 +68,10 @@ private fun LauncherSheet(
                 .padding(bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text, modifier = Modifier.weight(1f))
+                SquareButton(Icons.Default.Close, "დახურვა", colors, container = colors.canvas, onClick = onDismiss)
+            }
             content()
         }
     }
@@ -80,13 +83,18 @@ private fun SectionLabel(text: String, colors: LauncherColors) {
 }
 
 @Composable
-private fun Chips(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+private fun Chips(
+    options: List<Pair<String, String>>,
+    selected: String,
+    colors: LauncherColors,
+    onSelect: (String) -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         options.forEach { (value, label) ->
-            FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(label) })
+            DesignChip(label, value == selected, colors) { onSelect(value) }
         }
     }
 }
@@ -196,9 +204,9 @@ fun AddAppSheet(
         }
         TextInput("სახელი", title, onTitleChange, colors, "არასავალდებულო")
         SectionLabel("კატეგორია", colors)
-        Chips(categoryOptions(categories, category), category, onCategoryChange)
+        Chips(categoryOptions(categories, category), category, colors, onCategoryChange)
         SectionLabel("ბარათის ზომა", colors)
-        Chips(CARD_SIZES, cardSize, onCardSizeChange)
+        Chips(CARD_SIZES, cardSize, colors, onCardSizeChange)
         ConfirmButton("დამატება", !isAdding && url.isNotBlank(), isAdding, colors, onConfirm)
     }
 }
@@ -246,9 +254,9 @@ fun EditAppSheet(
         TextInput("სახელი", title, { title = it }, colors)
         TextInput("ლინკი", url, { url = it }, colors, type = KeyboardType.Uri)
         SectionLabel("კატეგორია", colors)
-        Chips(categoryOptions(categories, category), category) { category = it }
+        Chips(categoryOptions(categories, category), category, colors) { category = it }
         SectionLabel("ბარათის ზომა", colors)
-        Chips(CARD_SIZES, cardSize) { cardSize = it }
+        Chips(CARD_SIZES, cardSize, colors) { cardSize = it }
         SwitchRow("რჩეული", "სიის თავში გამოჩნდება", favorite, colors) { favorite = it }
         SwitchRow("კომპიუტერის ვერსია", "საიტი დესკტოპის სახით გაიხსნება", desktop, colors) { desktop = it }
         ConfirmButton("შენახვა", title.isNotBlank() && url.isNotBlank(), false, colors) {
@@ -331,9 +339,9 @@ fun AppActionsSheet(
             ActionRow(Icons.Default.Delete, "წაშლა", MaterialTheme.colorScheme.error, onDelete)
         }
         SectionLabel("ბარათის ზომა", colors)
-        Chips(CARD_SIZES, app.cardSize, onChangeSize)
+        Chips(CARD_SIZES, app.cardSize, colors, onChangeSize)
         SectionLabel("კატეგორია", colors)
-        Chips(categoryOptions(categories, app.category), app.category, onChangeCategory)
+        Chips(categoryOptions(categories, app.category), app.category, colors, onChangeCategory)
     }
 }
 
