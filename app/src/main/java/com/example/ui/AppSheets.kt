@@ -55,6 +55,7 @@ internal fun LauncherSheet(
     title: String,
     onDismiss: () -> Unit,
     colors: LauncherColors,
+    footer: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     ModalBottomSheet(
@@ -62,20 +63,31 @@ internal fun LauncherSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.card
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .imePadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.fillMaxWidth().imePadding().padding(bottom = 16.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+            ) {
                 Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text, modifier = Modifier.weight(1f))
                 SquareButton(Icons.Default.Close, "დახურვა", colors, container = colors.canvas, onClick = onDismiss)
             }
-            content()
+            // Only this part scrolls, so the footer's buttons are always on screen
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content
+            )
+            if (footer != null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = footer
+                )
+            }
         }
     }
 }
@@ -274,7 +286,14 @@ fun AddAppSheet(
         searching = false
     }
 
-    LauncherSheet("ახალი აპი", onDismiss, colors) {
+    LauncherSheet(
+        "ახალი აპი",
+        onDismiss,
+        colors,
+        footer = {
+            ConfirmButton("დამატება", !isAdding && url.isNotBlank(), isAdding, colors, onConfirm)
+        }
+    ) {
         TextInput("ლინკი", url, onUrlChange, colors, "მაგ: notion.so", KeyboardType.Uri)
         if (searching) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
         preview?.let { found ->
@@ -288,7 +307,6 @@ fun AddAppSheet(
         CategoryPicker(categories, popular, category, colors, onAddCategory, onCategoryChange)
         SectionLabel("ბარათის ზომა", colors)
         SizePicker(cardSize, colors, onCardSizeChange)
-        ConfirmButton("დამატება", !isAdding && url.isNotBlank(), isAdding, colors, onConfirm)
     }
 }
 
@@ -327,7 +345,26 @@ fun EditAppSheet(
         }
     }
 
-    LauncherSheet("რედაქტირება", onDismiss, colors) {
+    LauncherSheet(
+        "რედაქტირება",
+        onDismiss,
+        colors,
+        footer = {
+            ConfirmButton("შენახვა", title.isNotBlank() && url.isNotBlank(), false, colors) {
+                onSave(
+                    app.copy(
+                        title = title.trim(),
+                        url = url.trim(),
+                        category = category,
+                        cardSize = cardSize,
+                        isFavorite = favorite,
+                        iconBase64 = icon
+                    ),
+                    desktop
+                )
+            }
+        }
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             IconPreview(icon, title, 64, colors)
             OutlinedButton(onClick = { pickImage.launch("image/*") }) {
@@ -342,19 +379,6 @@ fun EditAppSheet(
         SizePicker(cardSize, colors) { cardSize = it }
         SwitchRow("რჩეული", "სიის თავში გამოჩნდება", favorite, colors) { favorite = it }
         SwitchRow("კომპიუტერის ვერსია", "საიტი დესკტოპის სახით გაიხსნება", desktop, colors) { desktop = it }
-        ConfirmButton("შენახვა", title.isNotBlank() && url.isNotBlank(), false, colors) {
-            onSave(
-                app.copy(
-                    title = title.trim(),
-                    url = url.trim(),
-                    category = category,
-                    cardSize = cardSize,
-                    isFavorite = favorite,
-                    iconBase64 = icon
-                ),
-                desktop
-            )
-        }
     }
 }
 
