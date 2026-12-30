@@ -60,16 +60,11 @@ fun CategoriesScreen(
         unfocusedBorderColor = colors.line
     )
 
-    Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    GlassPage(
+        colors = colors,
+        modifier = Modifier.imePadding(),
+        header = {
+            Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose, modifier = Modifier.testTag("category_done_button")) {
                     Icon(Icons.Default.ArrowBack, contentDescription = "უკან", tint = colors.text)
@@ -77,6 +72,16 @@ fun CategoriesScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("კატეგორიები", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.text)
             }
+        }
+    ) { insets ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(insets)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             OutlinedTextField(
                 value = newName,
                 onValueChange = { newName = it },
@@ -90,10 +95,6 @@ fun CategoriesScreen(
                 modifier = Modifier.fillMaxWidth().testTag("category_new_input")
             )
             FilledChoice("დამატება", colors, enabled = newName.isNotBlank(), onClick = add)
-            Column(
-                modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
                 categories.forEach { category ->
                     key(category.id) {
                         val isDragged = dragged == category.id
@@ -178,7 +179,6 @@ fun CategoriesScreen(
                         }
                     }
                 }
-            }
         }
     }
 }

@@ -41,10 +41,16 @@ fun LauncherDialog(
     onDismiss: () -> Unit,
     vararg others: DialogChoice
 ) {
-    LauncherSheet(title, onDismiss, colors) {
+    LauncherSheet(
+        title,
+        onDismiss,
+        colors,
+        footer = {
+            FilledChoice(primary.label, colors, onClick = primary.onClick)
+            others.forEach { OutlinedChoice(it.label, colors, onClick = it.onClick) }
+        }
+    ) {
         Text(text, fontSize = 14.sp, lineHeight = 21.sp, color = colors.muted)
-        FilledChoice(primary.label, colors, onClick = primary.onClick)
-        others.forEach { OutlinedChoice(it.label, colors, onClick = it.onClick) }
     }
 }
 
@@ -77,10 +83,16 @@ fun OutlinedChoice(label: String, colors: LauncherColors, color: Color = colors.
 @Composable
 fun NewCategoryDialog(colors: LauncherColors, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
-    LauncherSheet("ახალი კატეგორია", onDismiss, colors) {
+    LauncherSheet(
+        "ახალი კატეგორია",
+        onDismiss,
+        colors,
+        footer = {
+            FilledChoice("დამატება", colors, enabled = name.isNotBlank()) { onCreate(name.trim()) }
+            OutlinedChoice("გაუქმება", colors, onClick = onDismiss)
+        }
+    ) {
         DesignField("", name, { name = it }, colors, hint = "სახელი")
-        FilledChoice("დამატება", colors, enabled = name.isNotBlank()) { onCreate(name.trim()) }
-        OutlinedChoice("გაუქმება", colors, onClick = onDismiss)
     }
 }
 

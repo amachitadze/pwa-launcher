@@ -123,11 +123,17 @@ fun HomeHeader(
 
 /** First run: what the app is for and the quickest ways to begin. */
 @Composable
-fun EmptyLauncher(onAddLink: () -> Unit, onQuickAdd: (String) -> Unit, colors: LauncherColors) {
+fun EmptyLauncher(
+    onAddLink: () -> Unit,
+    onQuickAdd: (String) -> Unit,
+    colors: LauncherColors,
+    insets: PaddingValues = PaddingValues()
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .padding(insets)
             .padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -438,12 +444,16 @@ fun AppsIconGrid(
     apps: List<PwaApp>,
     onAppClick: (PwaApp) -> Unit,
     onOpenAppMenu: (PwaApp) -> Unit,
-    colors: LauncherColors
+    colors: LauncherColors,
+    insets: PaddingValues = PaddingValues()
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(4),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(
+                top = insets.calculateTopPadding() + 8.dp,
+                bottom = insets.calculateBottomPadding() + 12.dp
+            ),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -481,13 +491,21 @@ fun AppsList(
     apps: List<PwaApp>,
     onAppClick: (PwaApp) -> Unit,
     onOpenAppMenu: (PwaApp) -> Unit,
-    colors: LauncherColors
+    colors: LauncherColors,
+    insets: PaddingValues = PaddingValues(),
+    title: String? = null
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(
+                top = insets.calculateTopPadding() + 8.dp,
+                bottom = insets.calculateBottomPadding() + 12.dp
+            ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (title != null) {
+            item { Text(title, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.muted) }
+        }
         items(apps, key = { it.id }) { app ->
             AppSurface(app, onAppClick, onOpenAppMenu, colors) {
                 Row(
@@ -510,14 +528,18 @@ fun AppsLargeCards(
     apps: List<PwaApp>,
     onAppClick: (PwaApp) -> Unit,
     onOpenAppMenu: (PwaApp) -> Unit,
-    colors: LauncherColors
+    colors: LauncherColors,
+    insets: PaddingValues = PaddingValues()
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Underneath the cards: photographs the sites that have no picture yet
         PreviewMaker(apps.map { it.url })
         LazyColumn(
             modifier = Modifier.fillMaxSize().background(colors.canvas),
-            contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+            contentPadding = PaddingValues(
+                top = insets.calculateTopPadding() + 8.dp,
+                bottom = insets.calculateBottomPadding() + 12.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(apps, key = { it.id }) { app ->

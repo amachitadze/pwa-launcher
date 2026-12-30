@@ -30,7 +30,8 @@ fun VibrantPackedBentoGrid(
     onAppClick: (PwaApp) -> Unit,
     onOpenAppMenu: (PwaApp) -> Unit,
     onMoveApps: (fromAppId: Int, toAppId: Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    insets: PaddingValues = PaddingValues()
 ) {
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -63,7 +64,7 @@ fun VibrantPackedBentoGrid(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(top = 8.dp, bottom = 12.dp)
+            .padding(top = insets.calculateTopPadding() + 8.dp, bottom = insets.calculateBottomPadding() + 12.dp)
     ) {
         val totalWidth = maxWidth
         val spacing = 10.dp

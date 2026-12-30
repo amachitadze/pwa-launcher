@@ -91,16 +91,11 @@ fun SettingsScreen(
         AuthSheetContent(viewModel, auth, colors) { if (it == AuthSheet.NONE) auth = it else openAuth(it) }
     }
 
-    Surface(color = colors.canvas, modifier = Modifier.fillMaxSize().testTag("settings_screen")) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+    GlassPage(
+        colors = colors,
+        modifier = Modifier.testTag("settings_screen").imePadding(),
+        header = {
+            Spacer(Modifier.height(12.dp))
             PageHeader(
                 when (page) {
                     SettingsPage.MAIN -> "პარამეტრები"
@@ -110,10 +105,16 @@ fun SettingsScreen(
                 colors,
                 onBack = back
             )
-            Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        }
+    ) { insets ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(insets)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
                 when (page) {
                     SettingsPage.MAIN -> {
                         signOutNote?.let { Notice(it, isError = false) }
@@ -162,7 +163,6 @@ fun SettingsScreen(
                     SettingsPage.ACCOUNT -> AccountPage(viewModel, name, email, colors, onSignedOut)
                     SettingsPage.BACKUP -> BackupPage(viewModel, loggedIn, email, colors) { openAuth(AuthSheet.SIGN_IN) }
                 }
-            }
         }
     }
 }
@@ -170,13 +170,11 @@ fun SettingsScreen(
 /** Sign-in, registration and password reset, rising from the bottom like the other sheets. */
 @Composable
 private fun AuthSheetContent(viewModel: PwaViewModel, step: AuthSheet, colors: LauncherColors, onStep: (AuthSheet) -> Unit) {
-    LauncherSheet(if (step == AuthSheet.RESET) "პაროლის აღდგენა" else "ანგარიში", { onStep(AuthSheet.NONE) }, colors) {
-        if (step == AuthSheet.RESET) {
-            ResetPage(viewModel, colors)
-            OutlinedChoice("შესვლაზე დაბრუნება", colors) { onStep(AuthSheet.SIGN_IN) }
-        } else {
-            SignInPage(viewModel, colors) { onStep(AuthSheet.RESET) }
-        }
+    val close = { onStep(AuthSheet.NONE) }
+    if (step == AuthSheet.RESET) {
+        ResetPage(viewModel, colors, close) { onStep(AuthSheet.SIGN_IN) }
+    } else {
+        SignInPage(viewModel, colors, close) { onStep(AuthSheet.RESET) }
     }
 }
 
@@ -293,7 +291,12 @@ private fun ExportSheet(
     val chosen = names.filter { it !in left }.toSet()
     val count = apps.count { it.category in chosen }
 
-    LauncherSheet("რა შევინახოთ", onDismiss, colors) {
+    LauncherSheet(
+        "რა შევინახოთ",
+        onDismiss,
+        colors,
+        footer = { FilledChoice("შენახვა · $count აპი", colors, enabled = count > 0) { onSave(chosen) } }
+    ) {
         names.forEach { name ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -309,12 +312,11 @@ private fun ExportSheet(
                 Checkbox(checked = name !in left, onCheckedChange = null)
             }
         }
-        FilledChoice("შენახვა · $count აპი", colors, enabled = count > 0) { onSave(chosen) }
     }
 }
 
 @Composable
-private fun SignInPage(viewModel: PwaViewModel, colors: LauncherColors, onForgot: () -> Unit) {
+private fun SignInPage(viewModel: PwaViewModel, colors: LauncherColors, onClose: () -> Unit, onForgot: () -> Unit) {
     val loading by viewModel.authLoading.collectAsStateWithLifecycle()
     var register by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -325,41 +327,49 @@ private fun SignInPage(viewModel: PwaViewModel, colors: LauncherColors, onForgot
     val scope = rememberCoroutineScope()
     val mismatch = register && repeated.isNotEmpty() && repeated.trim() != password.trim()
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("შესვლა" to false, "ანგარიშის შექმნა" to true).forEach { (label, value) ->
-            DesignChip(label, register == value, colors, Modifier.weight(1f)) {
-                register = value
-                viewModel.clearAuthError()
+    LauncherSheet(
+        "ანგარიში",
+        onClose,
+        colors,
+        footer = {
+            PrimaryButton(
+                text = if (register) "ანგარიშის შექმნა" else "შესვლა",
+                enabled = !loading && email.isNotBlank() && password.isNotBlank() &&
+                    (!register || repeated.trim() == password.trim()),
+                busy = loading,
+                colors = colors
+            ) {
+                if (register) viewModel.firebaseSignUp(email, password, name) else viewModel.firebaseSignIn(email, password)
             }
         }
-    }
-    if (register) Field("სახელი", name, { name = it }, colors, KeyboardType.Text, "არასავალდებულო")
-    Field("ელ-ფოსტა", email, { email = it }, colors, KeyboardType.Email)
-    Field("პაროლი", password, { password = it }, colors, KeyboardType.Password, "მინიმუმ 6 სიმბოლო")
-    if (register) Field("გაიმეორეთ პაროლი", repeated, { repeated = it }, colors, KeyboardType.Password)
-    if (mismatch) Notice("პაროლები არ ემთხვევა", isError = true)
-    Messages(viewModel)
-    PrimaryButton(
-        text = if (register) "ანგარიშის შექმნა" else "შესვლა",
-        enabled = !loading && email.isNotBlank() && password.isNotBlank() &&
-            (!register || repeated.trim() == password.trim()),
-        busy = loading,
-        colors = colors
     ) {
-        if (register) viewModel.firebaseSignUp(email, password, name) else viewModel.firebaseSignIn(email, password)
-    }
-    if (!register) {
-        OutlinedChoice("დაგავიწყდათ პაროლი?", colors, onClick = onForgot)
-    }
-    HorizontalDivider(color = colors.line)
-    OutlinedChoice("Google-ით გაგრძელება", colors) {
-        if (!loading) {
-            viewModel.clearAuthError()
-            scope.launch {
-                try {
-                    requestGoogleIdToken(context)?.let { viewModel.googleSignIn(it) }
-                } catch (e: Exception) {
-                    viewModel.showAuthError(e.localizedMessage ?: "Google-ით შესვლა ვერ მოხერხდა")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("შესვლა" to false, "ანგარიშის შექმნა" to true).forEach { (label, value) ->
+                DesignChip(label, register == value, colors, Modifier.weight(1f)) {
+                    register = value
+                    viewModel.clearAuthError()
+                }
+            }
+        }
+        if (register) Field("სახელი", name, { name = it }, colors, KeyboardType.Text, "არასავალდებულო")
+        Field("ელ-ფოსტა", email, { email = it }, colors, KeyboardType.Email)
+        Field("პაროლი", password, { password = it }, colors, KeyboardType.Password, "მინიმუმ 6 სიმბოლო")
+        if (register) Field("გაიმეორეთ პაროლი", repeated, { repeated = it }, colors, KeyboardType.Password)
+        if (mismatch) Notice("პაროლები არ ემთხვევა", isError = true)
+        Messages(viewModel)
+        if (!register) {
+            OutlinedChoice("დაგავიწყდათ პაროლი?", colors, onClick = onForgot)
+        }
+        HorizontalDivider(color = colors.line)
+        OutlinedChoice("Google-ით გაგრძელება", colors) {
+            if (!loading) {
+                viewModel.clearAuthError()
+                scope.launch {
+                    try {
+                        requestGoogleIdToken(context)?.let { viewModel.googleSignIn(it) }
+                    } catch (e: Exception) {
+                        viewModel.showAuthError(e.localizedMessage ?: "Google-ით შესვლა ვერ მოხერხდა")
+                    }
                 }
             }
         }
@@ -367,15 +377,24 @@ private fun SignInPage(viewModel: PwaViewModel, colors: LauncherColors, onForgot
 }
 
 @Composable
-private fun ResetPage(viewModel: PwaViewModel, colors: LauncherColors) {
+private fun ResetPage(viewModel: PwaViewModel, colors: LauncherColors, onClose: () -> Unit, onBack: () -> Unit) {
     val loading by viewModel.authLoading.collectAsStateWithLifecycle()
     var email by remember { mutableStateOf("") }
 
-    Text("მიუთითეთ ელ-ფოსტა და აღდგენის ბმულს გამოგიგზავნით.", fontSize = 14.sp, color = colors.muted)
-    Field("ელ-ფოსტა", email, { email = it }, colors, KeyboardType.Email)
-    Messages(viewModel)
-    PrimaryButton("ბმულის გაგზავნა", !loading && email.isNotBlank(), loading, colors) {
-        viewModel.sendPasswordReset(email)
+    LauncherSheet(
+        "პაროლის აღდგენა",
+        onClose,
+        colors,
+        footer = {
+            PrimaryButton("ბმულის გაგზავნა", !loading && email.isNotBlank(), loading, colors) {
+                viewModel.sendPasswordReset(email)
+            }
+            OutlinedChoice("შესვლაზე დაბრუნება", colors, onClick = onBack)
+        }
+    ) {
+        Text("მიუთითეთ ელ-ფოსტა და აღდგენის ბმულს გამოგიგზავნით.", fontSize = 14.sp, color = colors.muted)
+        Field("ელ-ფოსტა", email, { email = it }, colors, KeyboardType.Email)
+        Messages(viewModel)
     }
 }
 
@@ -453,7 +472,6 @@ private fun AccountPage(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AccountChangeSheet(
     viewModel: PwaViewModel,
@@ -474,43 +492,20 @@ private fun AccountChangeSheet(
     var succeeded by remember { mutableStateOf(false) }
     val close: () -> Unit = { if (!succeeded) viewModel.clearAuthError(); onDone() }
 
-    ModalBottomSheet(
-        onDismissRequest = close,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.card
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                when {
-                    naming -> "სახელი"
-                    changingEmail -> "ელ-ფოსტის შეცვლა"
-                    else -> "პაროლის შეცვლა"
-                },
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.text
-            )
-            if (naming) Field("სახელი", name, { name = it }, colors, KeyboardType.Text)
-            if (changingEmail) Field("ახალი ელ-ფოსტა", newEmail, { newEmail = it }, colors, KeyboardType.Email)
-            if (!naming) Field("მიმდინარე პაროლი", current, { current = it }, colors, KeyboardType.Password)
-            if (!changingEmail && !naming) {
-                Field("ახალი პაროლი", next, { next = it }, colors, KeyboardType.Password, "მინიმუმ 6 სიმბოლო")
-                Field("გაიმეორეთ ახალი პაროლი", repeated, { repeated = it }, colors, KeyboardType.Password)
-                if (mismatch) Notice("ახალი პაროლები არ ემთხვევა", isError = true)
-            }
-            Messages(viewModel)
-            val filled = when {
-                naming -> name.isNotBlank()
-                changingEmail -> current.isNotBlank() && newEmail.isNotBlank()
-                else -> current.isNotBlank() && next.isNotBlank() && repeated.trim() == next.trim()
-            }
+    val filled = when {
+        naming -> name.isNotBlank()
+        changingEmail -> current.isNotBlank() && newEmail.isNotBlank()
+        else -> current.isNotBlank() && next.isNotBlank() && repeated.trim() == next.trim()
+    }
+    LauncherSheet(
+        title = when {
+            naming -> "სახელი"
+            changingEmail -> "ელ-ფოსტის შეცვლა"
+            else -> "პაროლის შეცვლა"
+        },
+        onDismiss = close,
+        colors = colors,
+        footer = {
             PrimaryButton("შენახვა", !loading && filled, loading, colors) {
                 val onSuccess = {
                     succeeded = true
@@ -525,10 +520,18 @@ private fun AccountChangeSheet(
                 }
             }
         }
+    ) {
+        if (naming) Field("სახელი", name, { name = it }, colors, KeyboardType.Text)
+        if (changingEmail) Field("ახალი ელ-ფოსტა", newEmail, { newEmail = it }, colors, KeyboardType.Email)
+        if (!naming) Field("მიმდინარე პაროლი", current, { current = it }, colors, KeyboardType.Password)
+        if (!changingEmail && !naming) {
+            Field("ახალი პაროლი", next, { next = it }, colors, KeyboardType.Password, "მინიმუმ 6 სიმბოლო")
+            Field("გაიმეორეთ ახალი პაროლი", repeated, { repeated = it }, colors, KeyboardType.Password)
+            if (mismatch) Notice("ახალი პაროლები არ ემთხვევა", isError = true)
+        }
+        Messages(viewModel)
     }
 }
-
-
 
 @Composable
 private fun Messages(viewModel: PwaViewModel) {

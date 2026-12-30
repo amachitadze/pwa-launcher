@@ -135,16 +135,14 @@ fun VaultScreen(
         )
     ) {
         BackHandler(onBack = back)
-        Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        GlassPage(
+            colors = colors,
+            modifier = Modifier.imePadding(),
+            header = {
+                Column(
+                    modifier = Modifier.padding(top = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 val title = when (val current = page) {
                     VaultPage.Main -> "პაროლები"
                     VaultPage.Help -> "როგორ არის დაცული"
@@ -170,12 +168,29 @@ fun VaultScreen(
                     }
                 }
 
+                }
+            }
+        ) { insets ->
+            val top = insets.calculateTopPadding()
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = insets.calculateBottomPadding())
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                CompositionLocalProvider(LocalHeaderHeight provides top) {
                 val list = entries
                 when (val current = page) {
                     VaultPage.Help -> Body { HelpPage(colors) }
                     VaultPage.Backup -> Body { BackupPage(viewModel, exists, list != null, colors) { pickingFile = it } }
                     VaultPage.Main -> when {
-                        !exists && checkingCloud -> Text("ღრუბელში ვამოწმებ საცავს…", fontSize = 14.sp, color = colors.muted)
+                        !exists && checkingCloud -> Text(
+                            "ღრუბელში ვამოწმებ საცავს…",
+                            fontSize = 14.sp,
+                            color = colors.muted,
+                            modifier = Modifier.padding(top = LocalHeaderHeight.current)
+                        )
                         !exists -> CreatePage(viewModel, busy, colors) { page = it }
                         list == null -> LockedPage(viewModel, busy, colors)
                         pageUrl != null -> Body {
@@ -221,16 +236,24 @@ fun VaultScreen(
                         page = VaultPage.Edit(current.editing)
                     }
                 }
+                }
             }
         }
     }
 }
 
+/** How far a vault page must start below the top, to clear the frosted header. */
+private val LocalHeaderHeight = compositionLocalOf { 0.dp }
+
 /** Scrolling content with the page's buttons held at the bottom. */
 @Composable
 private fun ColumnScope.Body(bottom: (@Composable ColumnScope.() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(
-        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = LocalHeaderHeight.current),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
     )
@@ -297,7 +320,11 @@ private fun ColumnScope.LockedPage(viewModel: VaultViewModel, busy: Boolean, col
     LaunchedEffect(Unit) { if (viewModel.hasDeviceUnlock()) ask() }
 
     Column(
-        modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(top = LocalHeaderHeight.current),
         verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

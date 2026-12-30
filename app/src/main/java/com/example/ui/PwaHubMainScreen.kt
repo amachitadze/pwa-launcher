@@ -183,19 +183,24 @@ fun PwaHubMainScreen(
 
     MyApplicationTheme(darkTheme = isDarkTheme) {
     Box(modifier = Modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = canvasBg,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0)
-        ) { _ ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(canvasBg)
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 4.dp)
-            ) {
+            // Filter apps by category and search query
+            val filteredApps = remember(apps, selectedCategory, searchQuery) {
+                apps.filter { app ->
+                    val matchesCat = selectedCategory == "ყველა" || app.category == selectedCategory
+                    val matchesSearch = searchQuery.isBlank() ||
+                            app.title.contains(searchQuery, ignoreCase = true) ||
+                            app.url.contains(searchQuery, ignoreCase = true)
+                    matchesCat && matchesSearch
+                }
+            }
+
+            // Apps in the layout chosen for this category; dragging works in Bento only
+            val layout = if (isReorderMode) AppsLayout.BENTO else layouts[selectedCategory] ?: AppsLayout.BENTO
+            val openApp: (PwaApp) -> Unit = { app -> if (!isReorderMode) activeAppUrl = app.url }
+            val openMenu: (PwaApp) -> Unit = { app -> selectedAppForMenu = app }
+            GlassPage(
+                colors = colors,
+                header = {
                 if (!isSearchActive) HomeHeader(
                     title = if (selectedCategory == "ყველა") "PWA Launcher" else selectedCategory,
                     subtitle = run {
@@ -228,7 +233,6 @@ fun PwaHubMainScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
 
             // Error banner
             AnimatedVisibility(visible = errorMessage != null) {
@@ -271,26 +275,20 @@ fun PwaHubMainScreen(
                 }
             }
 
-            // Filter apps by category and search query
-            val filteredApps = remember(apps, selectedCategory, searchQuery) {
-                apps.filter { app ->
-                    val matchesCat = selectedCategory == "ყველა" || app.category == selectedCategory
-                    val matchesSearch = searchQuery.isBlank() ||
-                            app.title.contains(searchQuery, ignoreCase = true) ||
-                            app.url.contains(searchQuery, ignoreCase = true)
-                    matchesCat && matchesSearch
+                },
+                footer = {
+                    SnackbarHost(snackbarHost)
+                    if (!isReorderMode) {
+                        HomeBottomBar(
+                            categoryLabel = if (selectedCategory == "ყველა") "კატეგორიები" else selectedCategory,
+                            onOpenCategories = { showCategorySheet = true },
+                            onAddApp = openAddSheet,
+                            colors = colors
+                        )
+                    }
                 }
-            }
-
-            // Apps in the layout chosen for this category; dragging works in Bento only
-            val layout = if (isReorderMode) AppsLayout.BENTO else layouts[selectedCategory] ?: AppsLayout.BENTO
-            val openApp: (PwaApp) -> Unit = { app -> if (!isReorderMode) activeAppUrl = app.url }
-            val openMenu: (PwaApp) -> Unit = { app -> selectedAppForMenu = app }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-            ) {
+            ) { insets ->
+                Box(modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
                 if (apps.isEmpty() && !isReorderMode) {
                     EmptyLauncher(
                         onAddLink = openAddSheet,
@@ -298,11 +296,12 @@ fun PwaHubMainScreen(
                             urlInput = site
                             openAddSheet()
                         },
-                        colors = colors
+                        colors = colors,
+                        insets = insets
                     )
                 } else if (filteredApps.isEmpty()) {
                     Box(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().padding(insets),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(
@@ -349,12 +348,13 @@ fun PwaHubMainScreen(
                         }
                     }
                 } else if (isSearchActive) {
-                    SearchResults(filteredApps, openApp, openMenu, colors)
+                    SearchResults(filteredApps, openApp, openMenu, colors, insets)
                 } else when (layout) {
                     AppsLayout.BENTO -> VibrantPackedBentoGrid(
                         apps = filteredApps,
                         allCategories = categories,
                         colors = colors,
+                        insets = insets,
                         isReorderMode = isReorderMode,
                         onAppClick = openApp,
                         onOpenAppMenu = openMenu,
@@ -362,22 +362,12 @@ fun PwaHubMainScreen(
                             viewModel.moveAppByIds(fromAppId, toAppId)
                         }
                     )
-                    AppsLayout.GRID -> AppsIconGrid(filteredApps, openApp, openMenu, colors)
-                    AppsLayout.LIST -> AppsList(filteredApps, openApp, openMenu, colors)
-                    AppsLayout.CARDS -> AppsLargeCards(filteredApps, openApp, openMenu, colors)
+                    AppsLayout.GRID -> AppsIconGrid(filteredApps, openApp, openMenu, colors, insets)
+                    AppsLayout.LIST -> AppsList(filteredApps, openApp, openMenu, colors, insets)
+                    AppsLayout.CARDS -> AppsLargeCards(filteredApps, openApp, openMenu, colors, insets)
+                }
                 }
             }
-
-            SnackbarHost(snackbarHost)
-            if (!isReorderMode) {
-                HomeBottomBar(
-                    categoryLabel = if (selectedCategory == "ყველა") "კატეგორიები" else selectedCategory,
-                    onOpenCategories = { showCategorySheet = true },
-                    onAddApp = openAddSheet,
-                    colors = colors
-                )
-            }
-        }
         }
 
         if (showCategoryManageDialog) {
@@ -663,12 +653,10 @@ private fun SearchResults(
     apps: List<PwaApp>,
     onOpen: (PwaApp) -> Unit,
     onMenu: (PwaApp) -> Unit,
-    colors: LauncherColors
+    colors: LauncherColors,
+    insets: PaddingValues
 ) {
-    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("ნაპოვნია ${apps.size}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.muted)
-        AppsList(apps, onOpen, onMenu, colors)
-    }
+    AppsList(apps, onOpen, onMenu, colors, insets, title = "ნაპოვნია ${apps.size}")
 }
 
 /** Letter badges get a steady colour of their own, so apps without an icon stay easy to tell apart. */
