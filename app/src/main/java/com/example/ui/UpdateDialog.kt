@@ -12,24 +12,31 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import com.example.data.AppUpdate
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpdateDialog(update: AppUpdate, onLater: () -> Unit) {
     val context = LocalContext.current
-    AlertDialog(
+    val colors = MaterialTheme.colorScheme
+    // A required update cannot be swiped, tapped or backed away
+    val sheet = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { !update.required || it != SheetValue.Hidden }
+    )
+    ModalBottomSheet(
         onDismissRequest = { if (!update.required) onLater() },
-        properties = DialogProperties(
-            dismissOnBackPress = !update.required,
-            dismissOnClickOutside = !update.required
-        ),
-        title = { Text("ახალი ვერსია ${update.versionName}", fontWeight = FontWeight.Bold) },
-        text = {
+        sheetState = sheet,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = !update.required),
+        containerColor = colors.surface
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("ახალი ვერსია ${update.versionName}", fontSize = 18.sp, fontWeight = FontWeight.Bold)
             Column(
-                modifier = Modifier
-                    .heightIn(max = 260.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (update.notes.isNotBlank()) Text(update.notes, fontSize = 14.sp)
@@ -42,21 +49,20 @@ fun UpdateDialog(update: AppUpdate, onLater: () -> Unit) {
                     fontSize = 13.sp
                 )
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                // The browser downloads the APK; opening the file installs it over this app
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)))
-                }
-            }) {
+            Button(
+                onClick = {
+                    // The browser downloads the APK; opening the file installs it over this app
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)))
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(50.dp)
+            ) {
                 Text("განახლება")
             }
-        },
-        dismissButton = if (update.required) {
-            null
-        } else {
-            { TextButton(onClick = onLater) { Text("მოგვიანებით") } }
+            if (!update.required) {
+                TextButton(onClick = onLater, modifier = Modifier.fillMaxWidth()) { Text("მოგვიანებით") }
+            }
         }
-    )
+    }
 }

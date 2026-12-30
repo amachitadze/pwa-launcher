@@ -2,15 +2,16 @@ package com.example.ui
 
 import androidx.compose.runtime.Composable
 
-/** Shown before a manual restore replaces the local data. */
+/** Restoring by hand: the user says whether to add to what is here or to replace it. */
 @Composable
-fun RestoreConfirmDialog(colors: LauncherColors, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun RestoreChoiceDialog(colors: LauncherColors, onMerge: () -> Unit, onReplace: () -> Unit, onDismiss: () -> Unit) {
     LauncherDialog(
-        title = "აღვადგინოთ ღრუბლიდან?",
-        text = "ამ ტელეფონის აპები და კატეგორიები ღრუბელში შენახული ვერსიით შეიცვლება.",
+        title = "როგორ აღვადგინოთ?",
+        text = "გაერთიანება ღრუბლის ახალ აპებს დაამატებს. ჩანაცვლება ამ ტელეფონის აპებსა და კატეგორიებს წაშლის და ღრუბლისას ჩაწერს.",
         colors = colors,
-        primary = DialogChoice("ჩანაცვლება", onConfirm),
+        primary = DialogChoice("გაერთიანება", onMerge),
         onDismiss = onDismiss,
+        DialogChoice("ძველის წაშლა და ჩანაცვლება", onReplace),
         DialogChoice("გაუქმება", onDismiss)
     )
 }

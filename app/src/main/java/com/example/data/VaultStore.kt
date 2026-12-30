@@ -32,6 +32,11 @@ class VaultStore(context: Context) {
 
     fun read(): VaultFile? = if (exists) parse(file.readText()) else null
 
+    fun delete() {
+        forgetDeviceUnlock()
+        file.delete()
+    }
+
     fun parse(json: String): VaultFile? = runCatching { vaultAdapter.fromJson(json) }.getOrNull()
 
     fun toJson(vault: VaultFile): String = vaultAdapter.toJson(vault)

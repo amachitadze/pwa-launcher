@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -83,24 +85,53 @@ private fun SectionLabel(text: String, colors: LauncherColors) {
     Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.muted)
 }
 
-/** The categories to choose from, with a last pill that creates a new one. */
+/** The five fullest categories as pills, then every category in a list with "+ ახალი" beside it. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CategoryChips(
+private fun CategoryPicker(
     categories: List<AppCategory>,
+    popular: List<String>,
     selected: String,
     colors: LauncherColors,
     onAdd: (String) -> Unit,
     onSelect: (String) -> Unit
 ) {
     var naming by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
     val options = categoryOptions(categories, selected)
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        options.forEach { (value, label) ->
-            DesignChip(label, value == selected, colors) { onSelect(value) }
+    if (popular.isNotEmpty()) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            popular.forEach { name -> DesignChip(name, name == selected, colors) { onSelect(name) } }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) {
+            Surface(
+                onClick = { open = true },
+                shape = RoundedCornerShape(14.dp),
+                color = colors.card,
+                border = BorderStroke(1.dp, colors.line),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp)) {
+                    Text(selected, fontSize = 14.sp, color = colors.text, maxLines = 1, modifier = Modifier.weight(1f))
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = "კატეგორიის არჩევა", tint = colors.muted)
+                }
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                options.forEach { (value, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = {
+                            open = false
+                            onSelect(value)
+                        }
+                    )
+                }
+            }
         }
         DesignChip("+ ახალი", false, colors) { naming = true }
     }
@@ -127,11 +158,10 @@ private fun SizePicker(selected: String, colors: LauncherColors, onSelect: (Stri
                 shape = RoundedCornerShape(16.dp),
                 color = colors.card,
                 border = BorderStroke(2.dp, if (chosen) colors.accent else colors.line),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).semantics { contentDescription = label }
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.padding(vertical = 12.dp)
                 ) {
                     Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
@@ -142,7 +172,6 @@ private fun SizePicker(selected: String, colors: LauncherColors, onSelect: (Stri
                                 .background(if (chosen) colors.accent else colors.line)
                         )
                     }
-                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
                 }
             }
         }
@@ -220,6 +249,7 @@ fun AddAppSheet(
     title: String,
     onTitleChange: (String) -> Unit,
     categories: List<AppCategory>,
+    popular: List<String>,
     category: String,
     onCategoryChange: (String) -> Unit,
     onAddCategory: (String) -> Unit,
@@ -255,7 +285,7 @@ fun AddAppSheet(
         }
         TextInput("სახელი", title, onTitleChange, colors, "არასავალდებულო")
         SectionLabel("კატეგორია", colors)
-        CategoryChips(categories, category, colors, onAddCategory, onCategoryChange)
+        CategoryPicker(categories, popular, category, colors, onAddCategory, onCategoryChange)
         SectionLabel("ბარათის ზომა", colors)
         SizePicker(cardSize, colors, onCardSizeChange)
         ConfirmButton("დამატება", !isAdding && url.isNotBlank(), isAdding, colors, onConfirm)
@@ -266,6 +296,7 @@ fun AddAppSheet(
 fun EditAppSheet(
     app: PwaApp,
     categories: List<AppCategory>,
+    popular: List<String>,
     desktopMode: Boolean,
     onAddCategory: (String) -> Unit,
     onSave: (PwaApp, desktop: Boolean) -> Unit,
@@ -306,7 +337,7 @@ fun EditAppSheet(
         TextInput("სახელი", title, { title = it }, colors)
         TextInput("ლინკი", url, { url = it }, colors, type = KeyboardType.Uri)
         SectionLabel("კატეგორია", colors)
-        CategoryChips(categories, category, colors, onAddCategory) { category = it }
+        CategoryPicker(categories, popular, category, colors, onAddCategory) { category = it }
         SectionLabel("ბარათის ზომა", colors)
         SizePicker(cardSize, colors) { cardSize = it }
         SwitchRow("რჩეული", "სიის თავში გამოჩნდება", favorite, colors) { favorite = it }
@@ -365,6 +396,7 @@ private fun encodeIcon(context: Context, uri: Uri): String? = runCatching {
 fun AppActionsSheet(
     app: PwaApp,
     categories: List<AppCategory>,
+    popular: List<String>,
     onToggleFavorite: () -> Unit,
     onChangeSize: (String) -> Unit,
     onChangeCategory: (String) -> Unit,
@@ -394,7 +426,7 @@ fun AppActionsSheet(
         SectionLabel("ბარათის ზომა", colors)
         SizePicker(app.cardSize, colors, onChangeSize)
         SectionLabel("კატეგორია", colors)
-        CategoryChips(categories, app.category, colors, onAddCategory, onChangeCategory)
+        CategoryPicker(categories, popular, app.category, colors, onAddCategory, onChangeCategory)
     }
 }
 

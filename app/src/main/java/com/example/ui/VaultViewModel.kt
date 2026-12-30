@@ -62,6 +62,7 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         open = null
         _entries.value = null
         _message.value = null
+        _exists.value = store.exists
     }
 
     fun saveAfterUnlock(entry: VaultEntry) {

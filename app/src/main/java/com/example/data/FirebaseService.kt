@@ -26,6 +26,9 @@ class FirebaseService(context: Context) {
         private const val PREFS_NAME = "firebase_auth_prefs"
         private const val KEY_USER_EMAIL = "user_email"
         private const val KEY_USER_ID = "user_id"
+        private const val KEY_USER_NAME = "user_name"
+        private const val KEY_PROVIDER = "provider"
+        private const val GOOGLE = "google.com"
         private const val KEY_ID_TOKEN = "id_token"
         private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_TOKEN_EXPIRES_AT = "token_expires_at"
@@ -50,6 +53,14 @@ class FirebaseService(context: Context) {
     var userEmail: String?
         get() = prefs.getString(KEY_USER_EMAIL, null)
         private set(value) = prefs.edit().putString(KEY_USER_EMAIL, value).apply()
+
+    var userName: String?
+        get() = prefs.getString(KEY_USER_NAME, null)
+        private set(value) = prefs.edit().putString(KEY_USER_NAME, value).apply()
+
+    /** A Google account has no password of ours to change. */
+    val signedInWithPassword: Boolean
+        get() = prefs.getString(KEY_PROVIDER, null) != GOOGLE
 
     private val userId: String?
         get() = prefs.getString(KEY_USER_ID, null)
@@ -77,12 +88,42 @@ class FirebaseService(context: Context) {
         prefs.edit().clear().apply()
     }
 
-    fun signUp(email: String, password: String) {
+    fun signUp(email: String, password: String, name: String = "") {
         requireConfigured()
         val trimmedEmail = requireEmail(email)
         val trimmedPass = password.trim()
         if (trimmedPass.length < 6) throw Exception("პაროლი უნდა შეიცავდეს მინიმუმ 6 სიმბოლოს")
         saveSession(authCall("accounts:signUp", trimmedEmail, trimmedPass, "რეგისტრაცია ვერ მოხერხდა"))
+        // The account exists by now, so a name that fails to save must not fail the registration
+        if (name.isNotBlank()) runCatching { changeName(name) }
+    }
+
+    fun changeName(name: String) {
+        requireConfigured()
+        val trimmed = name.trim()
+        updateAccount(
+            AccountUpdateRequest(idToken = validIdToken(), displayName = trimmed),
+            "სახელის შენახვა ვერ მოხერხდა"
+        )
+        userName = trimmed
+    }
+
+    /** Exchanges the token Google gave the phone for a Firebase session. */
+    fun signInWithGoogle(googleIdToken: String) {
+        requireConfigured()
+        val payload = moshi.adapter(IdpRequest::class.java)
+            .toJson(IdpRequest(postBody = "id_token=$googleIdToken&providerId=$GOOGLE"))
+        val request = Request.Builder()
+            .url("${IDENTITY_BASE_URL}accounts:signInWithIdp?key=$apiKey")
+            .post(payload.toRequestBody(JSON))
+            .build()
+        val fallback = "Google-ით შესვლა ვერ მოხერხდა"
+        val auth = execute(request) { code, body ->
+            if (code !in 200..299) throw Exception(parseFirebaseAuthError(body, fallback))
+            moshi.adapter(AuthResponse::class.java).fromJson(body) ?: throw Exception(fallback)
+        }
+        saveSession(auth)
+        prefs.edit().putString(KEY_PROVIDER, GOOGLE).apply()
     }
 
     fun signIn(email: String, password: String) {
@@ -236,6 +277,7 @@ class FirebaseService(context: Context) {
             .clear()
             .putString(KEY_USER_EMAIL, auth.email)
             .putString(KEY_USER_ID, auth.localId)
+            .putString(KEY_USER_NAME, auth.displayName?.takeIf { it.isNotBlank() })
             .apply()
         saveTokens(auth.idToken, refreshToken, auth.expiresIn)
     }
