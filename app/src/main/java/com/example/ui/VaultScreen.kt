@@ -90,6 +90,8 @@ fun VaultScreen(
     val exists by viewModel.exists.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
+    val checkingCloud by viewModel.checkingCloud.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.fetchFromCloud() }
 
     val close = {
         viewModel.dropPending()
@@ -157,7 +159,7 @@ fun VaultScreen(
                         SquareButton(Icons.Default.CloudUpload, "სარეზერვო ასლი", colors) { page = VaultPage.Backup }
                     }
                 }
-                if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
+                if (busy || checkingCloud) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = colors.accent)
                 message?.let {
                     Surface(
                         color = colors.accent.copy(alpha = 0.12f),
@@ -173,6 +175,7 @@ fun VaultScreen(
                     VaultPage.Help -> Body { HelpPage(colors) }
                     VaultPage.Backup -> Body { BackupPage(viewModel, exists, list != null, colors) { pickingFile = it } }
                     VaultPage.Main -> when {
+                        !exists && checkingCloud -> Text("ღრუბელში ვამოწმებ საცავს…", fontSize = 14.sp, color = colors.muted)
                         !exists -> CreatePage(viewModel, busy, colors) { page = it }
                         list == null -> LockedPage(viewModel, busy, colors)
                         pageUrl != null -> Body {

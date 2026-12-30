@@ -39,7 +39,10 @@ fun UpdateDialog(update: AppUpdate, onLater: () -> Unit) {
                 modifier = Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (update.notes.isNotBlank()) Text(update.notes, fontSize = 14.sp)
+                if (update.notes.isNotBlank()) {
+                    Text("რა შეიცვალა", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(update.notes, fontSize = 14.sp)
+                }
                 Text(
                     if (update.required) {
                         "ეს ვერსია აღარ არის მხარდაჭერილი, განახლება აუცილებელია. თქვენი აპები არ წაიშლება."
