@@ -518,23 +518,66 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Backup to a file, with or without an account ---
 
-    fun exportToFile(uri: android.net.Uri) = fileWork("ფაილი ვერ ჩაიწერა") {
-        val json = backupAdapter.toJson(localData())
+    /** Writes the apps of the chosen categories; with none given, everything. */
+    fun exportToFile(uri: android.net.Uri, only: Set<String>? = null) = fileWork("ფაილი ვერ ჩაიწერა") {
+        val all = localData()
+        val data = if (only == null) {
+            all
+        } else {
+            CloudData(all.apps.filter { it.category in only }, all.categories.filter { it in only })
+        }
+        val json = backupAdapter.toJson(data)
         val stream = getApplication<Application>().contentResolver.openOutputStream(uri, "wt")
             ?: throw Exception("ფაილი ვერ ჩაიწერა")
         stream.use { it.write(json.toByteArray(Charsets.UTF_8)) }
         "ასლი შენახულია"
     }
 
-    fun importFromFile(uri: android.net.Uri) = fileWork("ფაილი ვერ წაიკითხა") {
+    /** With [merge] the apps of the file are added to those here; otherwise they take their place. */
+    fun importFromFile(uri: android.net.Uri, merge: Boolean) = fileWork("ფაილი ვერ წაიკითხა") {
         val json = getApplication<Application>().contentResolver.openInputStream(uri)
             ?.use { it.readBytes().toString(Charsets.UTF_8) }
         val data = json?.let { runCatching { backupAdapter.fromJson(it) }.getOrNull() }
         // An empty list would wipe the phone, so a wrong file must never get that far
         if (data == null || data.apps.isEmpty()) throw Exception("ეს ფაილი აპების ასლი არ არის")
-        syncMutex.withLock { writeLocal(data) }
+        var added = 0
+        syncMutex.withLock {
+            if (merge) added = addFrom(data) else writeLocal(data)
+        }
         autoCloudSync()
-        "აპები აღდგა ფაილიდან"
+        if (merge) "დაემატა $added აპი" else "აპები აღდგა ფაილიდან"
+    }
+
+    /** Adds what is missing here and leaves the existing apps as they are. */
+    private suspend fun addFrom(data: CloudData): Int {
+        val local = repository.getAllAppsList()
+        val known = local.map { it.url }.toMutableSet()
+        var position = (local.maxOfOrNull { it.position } ?: -1) + 1
+        var added = 0
+        data.apps.sortedBy { it.position }.forEach {
+            if (known.add(it.url)) {
+                repository.insert(
+                    PwaApp(
+                        title = it.title,
+                        url = it.url,
+                        iconBase64 = it.iconBase64,
+                        addedAt = it.addedAt,
+                        position = position++,
+                        isFavorite = it.isFavorite,
+                        cardSize = it.cardSize,
+                        category = it.category
+                    )
+                )
+                added++
+            }
+        }
+        val categories = repository.getAllCategoriesList()
+        var next = categories.size
+        (data.categories + data.apps.map { it.category })
+            .distinct()
+            .filter { name -> name != "ზოგადი" && categories.none { it.name.equals(name, ignoreCase = true) } }
+            .forEach { repository.insertCategory(AppCategory(name = it, position = next++)) }
+        return added
     }
 
     private val _backupMessage = MutableStateFlow<String?>(null)

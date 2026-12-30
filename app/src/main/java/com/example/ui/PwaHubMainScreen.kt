@@ -1,5 +1,7 @@
 package com.example.ui
 
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -438,6 +440,7 @@ fun PwaHubMainScreen(
             categories = categories,
             category = addCategoryInput,
             onCategoryChange = { addCategoryInput = it },
+            onAddCategory = { viewModel.addCategory(it) },
             cardSize = addCardSize,
             onCardSizeChange = { addCardSize = it },
             onDismiss = { if (!isAdding) closeAddSheet() },
@@ -471,6 +474,7 @@ fun PwaHubMainScreen(
 
     editingApp?.let { app ->
         EditAppSheet(
+            onAddCategory = { viewModel.addCategory(it) },
             app = app,
             categories = categories,
             desktopMode = viewModel.isDesktopMode(app.url),
@@ -489,6 +493,7 @@ fun PwaHubMainScreen(
         val currentApp = selectedAppForMenu!!
         AppActionsSheet(
             app = currentApp,
+            onAddCategory = { viewModel.addCategory(it) },
             categories = categories,
             colors = colors,
             onDismiss = { selectedAppForMenu = null },
@@ -586,6 +591,7 @@ fun PwaHubMainScreen(
                 showCategorySheet = false
                 showVault = true
             },
+            onAddCategory = { viewModel.addCategory(it) },
             onDismiss = { showCategorySheet = false },
             colors = colors
         )
@@ -780,12 +786,33 @@ fun PwaCustomIcon(
     }
 
     if (bitmapState != null) {
-        Image(
-            bitmap = bitmapState,
-            contentDescription = "$title Icon",
-            contentScale = ContentScale.Crop,
-            modifier = modifier.fillMaxSize()
-        )
+        val tone = remember(bitmapState) { iconTone(bitmapState.asAndroidBitmap()) }
+        if (tone == null) {
+            Image(
+                bitmap = bitmapState,
+                contentDescription = "$title Icon",
+                contentScale = ContentScale.Crop,
+                modifier = modifier.fillMaxSize()
+            )
+        } else {
+            val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+            // White in the light theme and near black in the dark one, unless the drawing would vanish on it
+            val dark = if (darkTheme) tone > 0.2f else tone > 0.8f
+            BoxWithConstraints(
+                modifier = modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(28))
+                    .background(if (dark) Color(0xFF12151D) else Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = bitmapState,
+                    contentDescription = "$title Icon",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize().padding(maxWidth * 0.12f)
+                )
+            }
+        }
     } else {
         val firstLetter = title.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
         Box(
@@ -802,6 +829,30 @@ fun PwaCustomIcon(
             )
         }
     }
+}
+
+/** For an icon with see-through parts, how light its drawing is (0 to 1); null when it is solid. */
+private fun iconTone(bitmap: android.graphics.Bitmap): Float? {
+    var seen = 0
+    var clear = 0
+    var light = 0f
+    val step = maxOf(1, minOf(bitmap.width, bitmap.height) / 32)
+    for (x in 0 until bitmap.width step step) {
+        for (y in 0 until bitmap.height step step) {
+            val pixel = bitmap.getPixel(x, y)
+            seen++
+            if (android.graphics.Color.alpha(pixel) < 128) {
+                clear++
+            } else {
+                light += (0.299f * android.graphics.Color.red(pixel) +
+                    0.587f * android.graphics.Color.green(pixel) +
+                    0.114f * android.graphics.Color.blue(pixel)) / 255f
+            }
+        }
+    }
+    // A few clear corner pixels of a rounded square do not count
+    if (seen == 0 || clear < seen * 0.08f) return null
+    return if (clear == seen) 0.5f else light / (seen - clear)
 }
 
 fun formatDisplayHost(urlStr: String): String {
