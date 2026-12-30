@@ -569,6 +569,14 @@ fun PwaHubMainScreen(
         )
     }
 
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_START) viewModel.checkForUpdateIfStale()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     update?.let { UpdateDialog(it, onLater = { viewModel.postponeUpdate() }) }
 
     if (showCategorySheet) {

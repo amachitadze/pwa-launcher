@@ -41,6 +41,10 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
     private val _exists = MutableStateFlow(store.exists)
     val exists = _exists.asStateFlow()
 
+    private val _checkingCloud = MutableStateFlow(false)
+    /** True while looking for a vault to bring back, so that no second one gets created meanwhile. */
+    val checkingCloud = _checkingCloud.asStateFlow()
+
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
 
@@ -119,6 +123,27 @@ class VaultViewModel(application: Application) : AndroidViewModel(application) {
         open = vault
         _exists.value = true
         _entries.value = vault.entries.filterNot { it.deleted }
+    }
+
+    /** On a phone without a vault, fetches the one the account already has, still sealed. */
+    fun fetchFromCloud() {
+        if (store.exists || !cloud.isLoggedIn) return
+        _checkingCloud.value = true
+        viewModelScope.launch {
+            mutex.withLock {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val remote = cloud.downloadVault()?.let { store.parse(it) }
+                        if (remote != null && !store.exists) store.adopt(remote)
+                    }
+                } catch (e: Exception) {
+                    _message.value = "ღრუბელში საცავის შემოწმება ვერ მოხერხდა"
+                } finally {
+                    _exists.value = store.exists
+                    _checkingCloud.value = false
+                }
+            }
+        }
     }
 
     fun create(masterPassword: String) = work {

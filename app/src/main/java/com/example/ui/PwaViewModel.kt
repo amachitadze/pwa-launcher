@@ -133,8 +133,16 @@ class PwaViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateStatus = MutableStateFlow<String?>(null)
     val updateStatus = _updateStatus.asStateFlow()
 
+    private var lastUpdateCheck = 0L
+
+    /** The app can stay in memory for days, so coming back to it asks again, at most hourly. */
+    fun checkForUpdateIfStale() {
+        if (System.currentTimeMillis() - lastUpdateCheck > 60 * 60 * 1000L) checkForUpdate(askedByUser = false)
+    }
+
     /** A check the user did not ask for stays silent when it fails or was postponed. */
     fun checkForUpdate(askedByUser: Boolean) {
+        lastUpdateCheck = System.currentTimeMillis()
         viewModelScope.launch {
             if (askedByUser) _updateStatus.value = "მოწმდება..."
             try {

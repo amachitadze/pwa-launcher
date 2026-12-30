@@ -32,6 +32,12 @@ class VaultStore(context: Context) {
 
     fun read(): VaultFile? = if (exists) parse(file.readText()) else null
 
+    /** Keeps a sealed vault from elsewhere; it still opens only with its master password. */
+    fun adopt(vault: VaultFile) {
+        forgetDeviceUnlock()
+        file.writeText(toJson(vault))
+    }
+
     fun delete() {
         forgetDeviceUnlock()
         file.delete()
