@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.animation.core.Easing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Scaffold
@@ -9,30 +10,45 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 
+/** How much of the glass is left at [fraction] of the way from the screen edge: full, then a soft fall to nothing. */
+private fun glassStrength(fraction: Float): Float {
+    val t = ((fraction - SOLID_PART) / (1f - SOLID_PART)).coerceIn(0f, 1f)
+    return 1f - t * t * (3f - 2f * t)
+}
+
+private const val SOLID_PART = 0.4f
+
 /**
- * Frosted glass that is solid at the screen edge and dissolves towards the content. Phones without
- * blur get a see-through tint with the same fade.
+ * Frosted glass whose blur and tint both thin out gradually towards the content, so that no edge
+ * can be seen. Phones without blur get the tint alone.
  */
 private fun Modifier.glassBar(state: HazeState, colors: LauncherColors, atTop: Boolean): Modifier {
-    val fade = if (atTop) {
-        Brush.verticalGradient(0f to Color.Black, 0.78f to Color.Black, 1f to Color.Transparent)
-    } else {
-        Brush.verticalGradient(0f to Color.Transparent, 0.22f to Color.Black, 1f to Color.Black)
-    }
     val style = HazeStyle(
         backgroundColor = colors.canvas,
-        tints = listOf(HazeTint(colors.canvas.copy(alpha = 0.6f))),
-        blurRadius = 24.dp,
+        tints = emptyList(),
+        blurRadius = 28.dp,
         noiseFactor = 0f,
-        fallbackTint = HazeTint(colors.canvas.copy(alpha = 0.9f))
+        fallbackTint = HazeTint(Color.Transparent)
     )
-    return hazeEffect(state, style) { mask = fade }
+    // Many close stops of one smooth curve: a gradient with few stops shows lines where it bends
+    val stops = Array(17) { i ->
+        val y = i / 16f
+        y to colors.canvas.copy(alpha = 0.78f * glassStrength(if (atTop) y else 1f - y))
+    }
+    return hazeEffect(state, style) {
+        progressive = HazeProgressive.verticalGradient(
+            easing = Easing { y -> if (atTop) 1f - glassStrength(y) else glassStrength(1f - y) },
+            startIntensity = if (atTop) 1f else 0f,
+            endIntensity = if (atTop) 0f else 1f
+        )
+    }.background(Brush.verticalGradient(*stops))
 }
 
 /**
@@ -58,7 +74,7 @@ fun GlassPage(
                     .fillMaxWidth()
                     .glassBar(haze, colors, atTop = true)
                     .statusBarsPadding()
-                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                    .padding(start = 14.dp, end = 14.dp, bottom = 24.dp),
                 content = header
             )
         },
@@ -71,7 +87,7 @@ fun GlassPage(
                         .fillMaxWidth()
                         .glassBar(haze, colors, atTop = false)
                         .navigationBarsPadding()
-                        .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp),
+                        .padding(start = 14.dp, end = 14.dp, top = 20.dp, bottom = 4.dp),
                     content = footer
                 )
             }
