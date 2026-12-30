@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
@@ -79,6 +80,22 @@ fun OutlinedChoice(label: String, colors: LauncherColors, color: Color = colors.
     }
 }
 
+/** Asks for the name of a new category. */
+@Composable
+fun NewCategoryDialog(colors: LauncherColors, onDismiss: () -> Unit, onCreate: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.canvas,
+        title = { Text("ახალი კატეგორია", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.text) },
+        text = { DesignField("", name, { name = it }, colors, hint = "სახელი") },
+        confirmButton = {
+            TextButton(onClick = { onCreate(name.trim()) }, enabled = name.isNotBlank()) { Text("დამატება") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("გაუქმება", color = colors.muted) } }
+    )
+}
+
 /** The square button of the headers: back, search, settings and the like. */
 @Composable
 fun SquareButton(
@@ -122,7 +139,8 @@ fun DesignField(
     colors: LauncherColors,
     hint: String = "",
     type: KeyboardType = KeyboardType.Text,
-    secret: Boolean = false
+    secret: Boolean = false,
+    onCopy: (() -> Unit)? = null
 ) {
     var shown by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -137,12 +155,19 @@ fun DesignField(
             visualTransformation = if (secret && !shown) PasswordVisualTransformation() else VisualTransformation.None,
             trailingIcon = if (secret) {
                 {
-                    IconButton(onClick = { shown = !shown }) {
-                        Icon(
-                            if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = if (shown) "დამალვა" else "ჩვენება",
-                            tint = colors.muted
-                        )
+                    Row {
+                        if (onCopy != null && value.isNotEmpty()) {
+                            IconButton(onClick = onCopy) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "კოპირება", tint = colors.muted)
+                            }
+                        }
+                        IconButton(onClick = { shown = !shown }) {
+                            Icon(
+                                if (shown) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (shown) "დამალვა" else "ჩვენება",
+                                tint = colors.muted
+                            )
+                        }
                     }
                 }
             } else {

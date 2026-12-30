@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.BorderStroke
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -82,19 +83,68 @@ private fun SectionLabel(text: String, colors: LauncherColors) {
     Text(text, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.muted)
 }
 
+/** The categories to choose from, with a last pill that creates a new one. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Chips(
-    options: List<Pair<String, String>>,
+private fun CategoryChips(
+    categories: List<AppCategory>,
     selected: String,
     colors: LauncherColors,
+    onAdd: (String) -> Unit,
     onSelect: (String) -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    var naming by remember { mutableStateOf(false) }
+    val options = categoryOptions(categories, selected)
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         options.forEach { (value, label) ->
             DesignChip(label, value == selected, colors) { onSelect(value) }
+        }
+        DesignChip("+ ახალი", false, colors) { naming = true }
+    }
+    if (naming) {
+        NewCategoryDialog(colors, onDismiss = { naming = false }) { name ->
+            naming = false
+            val existing = options.firstOrNull { it.first.equals(name, ignoreCase = true) }
+            if (existing == null) onAdd(name)
+            onSelect(existing?.first ?: name)
+        }
+    }
+}
+
+/** Each card size drawn as the shape it takes on the grid. */
+@Composable
+private fun SizePicker(selected: String, colors: LauncherColors, onSelect: (String) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CARD_SIZES.forEach { (value, label) ->
+            val (columns, rows) = value.split("x").map { it.toInt() }
+            val chosen = value == selected
+            Surface(
+                selected = chosen,
+                onClick = { onSelect(value) },
+                shape = RoundedCornerShape(16.dp),
+                color = colors.card,
+                border = BorderStroke(2.dp, if (chosen) colors.accent else colors.line),
+                modifier = Modifier.weight(1f)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(vertical = 12.dp)
+                ) {
+                    Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            Modifier
+                                .size(width = (columns * 20 + (columns - 1) * 2).dp, height = (rows * 20 + (rows - 1) * 2).dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (chosen) colors.accent else colors.line)
+                        )
+                    }
+                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                }
+            }
         }
     }
 }
@@ -172,6 +222,7 @@ fun AddAppSheet(
     categories: List<AppCategory>,
     category: String,
     onCategoryChange: (String) -> Unit,
+    onAddCategory: (String) -> Unit,
     cardSize: String,
     onCardSizeChange: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -204,9 +255,9 @@ fun AddAppSheet(
         }
         TextInput("სახელი", title, onTitleChange, colors, "არასავალდებულო")
         SectionLabel("კატეგორია", colors)
-        Chips(categoryOptions(categories, category), category, colors, onCategoryChange)
+        CategoryChips(categories, category, colors, onAddCategory, onCategoryChange)
         SectionLabel("ბარათის ზომა", colors)
-        Chips(CARD_SIZES, cardSize, colors, onCardSizeChange)
+        SizePicker(cardSize, colors, onCardSizeChange)
         ConfirmButton("დამატება", !isAdding && url.isNotBlank(), isAdding, colors, onConfirm)
     }
 }
@@ -216,6 +267,7 @@ fun EditAppSheet(
     app: PwaApp,
     categories: List<AppCategory>,
     desktopMode: Boolean,
+    onAddCategory: (String) -> Unit,
     onSave: (PwaApp, desktop: Boolean) -> Unit,
     onDismiss: () -> Unit,
     colors: LauncherColors
@@ -254,9 +306,9 @@ fun EditAppSheet(
         TextInput("სახელი", title, { title = it }, colors)
         TextInput("ლინკი", url, { url = it }, colors, type = KeyboardType.Uri)
         SectionLabel("კატეგორია", colors)
-        Chips(categoryOptions(categories, category), category, colors) { category = it }
+        CategoryChips(categories, category, colors, onAddCategory) { category = it }
         SectionLabel("ბარათის ზომა", colors)
-        Chips(CARD_SIZES, cardSize, colors) { cardSize = it }
+        SizePicker(cardSize, colors) { cardSize = it }
         SwitchRow("რჩეული", "სიის თავში გამოჩნდება", favorite, colors) { favorite = it }
         SwitchRow("კომპიუტერის ვერსია", "საიტი დესკტოპის სახით გაიხსნება", desktop, colors) { desktop = it }
         ConfirmButton("შენახვა", title.isNotBlank() && url.isNotBlank(), false, colors) {
@@ -316,6 +368,7 @@ fun AppActionsSheet(
     onToggleFavorite: () -> Unit,
     onChangeSize: (String) -> Unit,
     onChangeCategory: (String) -> Unit,
+    onAddCategory: (String) -> Unit,
     onEdit: () -> Unit,
     onReorder: () -> Unit,
     onDelete: () -> Unit,
@@ -339,9 +392,9 @@ fun AppActionsSheet(
             ActionRow(Icons.Default.Delete, "წაშლა", MaterialTheme.colorScheme.error, onDelete)
         }
         SectionLabel("ბარათის ზომა", colors)
-        Chips(CARD_SIZES, app.cardSize, colors, onChangeSize)
+        SizePicker(app.cardSize, colors, onChangeSize)
         SectionLabel("კატეგორია", colors)
-        Chips(categoryOptions(categories, app.category), app.category, colors, onChangeCategory)
+        CategoryChips(categories, app.category, colors, onAddCategory, onChangeCategory)
     }
 }
 

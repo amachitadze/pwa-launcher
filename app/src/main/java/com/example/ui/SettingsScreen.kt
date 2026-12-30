@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.selection.toggleable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.BackHandler
@@ -168,30 +169,78 @@ private fun AuthSheetContent(viewModel: PwaViewModel, step: AuthSheet, colors: L
 private fun BackupRows(viewModel: PwaViewModel, colors: LauncherColors) {
     val message by viewModel.backupMessage.collectAsStateWithLifecycle()
     var chosen by remember { mutableStateOf<android.net.Uri?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var exported by remember { mutableStateOf<Set<String>?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        if (uri != null) viewModel.exportToFile(uri)
+        if (uri != null) viewModel.exportToFile(uri, exported)
     }
     val load = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { chosen = it }
 
     Group(colors) {
-        NavRow(Icons.Default.Download, "ფაილში შენახვა", "აპები და კატეგორიები, ანგარიშის გარეშეც", colors) {
-            save.launch("pwa-launcher-apps.json")
+        NavRow(Icons.Default.Download, "ფაილში შენახვა", "აირჩიეთ კატეგორიები, ანგარიშის გარეშეც", colors) {
+            picking = true
         }
         NavRow(Icons.Default.Upload, "ფაილიდან აღდგენა", null, colors) { load.launch(arrayOf("*/*")) }
     }
     message?.let { Notice(it, isError = false) }
+    if (picking) {
+        ExportSheet(viewModel, colors, onDismiss = { picking = false }) { names ->
+            picking = false
+            exported = names
+            save.launch("pwa-launcher-apps.json")
+        }
+    }
     chosen?.let { uri ->
         LauncherDialog(
-            title = "აღვადგინოთ ფაილიდან?",
-            text = "ამ ტელეფონის აპები და კატეგორიები ფაილში შენახულით შეიცვლება.",
+            title = "როგორ აღვადგინოთ?",
+            text = "გაერთიანება ფაილის ახალ აპებს დაამატებს. ჩანაცვლება ამ ტელეფონის აპებსა და კატეგორიებს წაშლის და ფაილისას ჩაწერს.",
             colors = colors,
-            primary = DialogChoice("ჩანაცვლება") {
-                viewModel.importFromFile(uri)
+            primary = DialogChoice("გაერთიანება") {
+                viewModel.importFromFile(uri, merge = true)
                 chosen = null
             },
             onDismiss = { chosen = null },
+            DialogChoice("ძველის წაშლა და ჩანაცვლება") {
+                viewModel.importFromFile(uri, merge = false)
+                chosen = null
+            },
             DialogChoice("გაუქმება") { chosen = null }
         )
+    }
+}
+
+/** Which categories go into the file. All are ticked to begin with. */
+@Composable
+private fun ExportSheet(
+    viewModel: PwaViewModel,
+    colors: LauncherColors,
+    onDismiss: () -> Unit,
+    onSave: (Set<String>) -> Unit
+) {
+    val apps by viewModel.allApps.collectAsStateWithLifecycle()
+    val categories by viewModel.allCategories.collectAsStateWithLifecycle()
+    val names = (categories.map { it.name } + apps.map { it.category }).distinct()
+    var left by remember { mutableStateOf(emptySet<String>()) }
+    val chosen = names.filter { it !in left }.toSet()
+    val count = apps.count { it.category in chosen }
+
+    LauncherSheet("რა შევინახოთ", onDismiss, colors) {
+        names.forEach { name ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(value = name !in left) { on -> left = if (on) left - name else left + name }
+                    .padding(vertical = 4.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = colors.text)
+                    Text("${apps.count { it.category == name }} აპი", fontSize = 12.sp, color = colors.muted)
+                }
+                Checkbox(checked = name !in left, onCheckedChange = null)
+            }
+        }
+        FilledChoice("შენახვა · $count აპი", colors, enabled = count > 0) { onSave(chosen) }
     }
 }
 

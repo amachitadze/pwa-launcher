@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.ui.window.SecureFlagPolicy
 import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipDescription
@@ -12,7 +13,6 @@ import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -126,9 +126,12 @@ fun VaultScreen(
 
     Dialog(
         onDismissRequest = back,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+            securePolicy = SecureFlagPolicy.SecureOn
+        )
     ) {
-        SecureWindow()
         BackHandler(onBack = back)
         Surface(color = colors.canvas, modifier = Modifier.fillMaxSize()) {
             Column(
@@ -230,17 +233,6 @@ private fun ColumnScope.Body(bottom: (@Composable ColumnScope.() -> Unit)? = nul
     )
     if (bottom != null) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp), content = bottom)
-    }
-}
-
-/** Blocks screenshots and the preview in the recent apps list. */
-@Composable
-private fun SecureWindow() {
-    val view = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(view) {
-        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
 }
 
@@ -466,12 +458,20 @@ private fun ValueRow(label: String, value: String, colors: LauncherColors, actio
 
 @Composable
 private fun ColumnScope.EditPage(draft: Draft, colors: LauncherColors, onGenerate: () -> Unit, onSave: () -> Unit) {
+    val context = LocalContext.current
     Body(bottom = {
         FilledChoice("შენახვა", colors, enabled = draft.site.isNotBlank() && draft.password.isNotEmpty(), onClick = onSave)
     }) {
         DesignField("საიტი", draft.site, { draft.site = it }, colors, hint = "მაგ: github.com", type = KeyboardType.Uri)
         DesignField("ლოგინი", draft.login, { draft.login = it }, colors, hint = "ელ-ფოსტა ან სახელი", type = KeyboardType.Email)
-        DesignField("პაროლი", draft.password, { draft.password = it }, colors, secret = true)
+        DesignField(
+            "პაროლი",
+            draft.password,
+            { draft.password = it },
+            colors,
+            secret = true,
+            onCopy = { copySecret(context, draft.password) }
+        )
         OutlinedChoice("ძლიერი პაროლის შექმნა", colors, color = colors.accent, onClick = onGenerate)
         DesignField("შენიშვნა", draft.note, { draft.note = it }, colors, hint = "არასავალდებულო")
     }
@@ -486,6 +486,7 @@ private fun ColumnScope.GeneratorPage(colors: LauncherColors, onUse: (String) ->
     var plain by remember { mutableStateOf(false) }
     var round by remember { mutableIntStateOf(0) }
     val count = length.roundToInt()
+    val context = LocalContext.current
     val result = remember(count, upper, digits, symbols, plain, round) {
         PasswordGenerator.generate(count, upper, digits, symbols, plain)
     }
@@ -498,15 +499,23 @@ private fun ColumnScope.GeneratorPage(colors: LauncherColors, onUse: (String) ->
         OutlinedChoice("სხვა ვარიანტი", colors) { round++ }
     }) {
         Surface(color = colors.card, shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-            Text(
-                result,
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                color = colors.text,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 20.dp)
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)
+            ) {
+                Text(
+                    result,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    color = colors.text,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
+                SquareButton(Icons.Default.ContentCopy, "პაროლის კოპირება", colors, container = colors.canvas) {
+                    copySecret(context, result)
+                }
+            }
         }
         Text(
             when {

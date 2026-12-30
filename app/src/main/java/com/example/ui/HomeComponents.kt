@@ -236,6 +236,7 @@ fun CategorySheet(
     onSelect: (String) -> Unit,
     onManage: () -> Unit,
     onPasswords: () -> Unit,
+    onAddCategory: (String) -> Unit,
     onDismiss: () -> Unit,
     colors: LauncherColors
 ) {
@@ -244,6 +245,13 @@ fun CategorySheet(
         add(allKey)
         addAll(categories.map { it.name })
         apps.map { it.category }.distinct().filter { it !in this }.forEach { add(it) }
+    }
+    var naming by remember { mutableStateOf(false) }
+    if (naming) {
+        NewCategoryDialog(colors, onDismiss = { naming = false }) {
+            naming = false
+            onAddCategory(it)
+        }
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -292,6 +300,9 @@ fun CategorySheet(
                             }
                         }
                     }
+                }
+                item {
+                    OutlinedChoice("+ ახალი კატეგორია", colors, color = colors.accent) { naming = true }
                 }
             }
             Surface(
